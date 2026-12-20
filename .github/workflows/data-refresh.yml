@@ -1,0 +1,157 @@
+name: data-refresh
+
+on:
+  schedule:
+    - cron: '17 4 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Restore previous vocab.db
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: data/vocab.db
+          key: vocab-db-${{ hashFiles('data/sources.lock.json') }}
+          restore-keys: vocab-db-
+      - name: Record baseline database size
+        run: |
+          if [ -f data/vocab.db ]; then
+            cp data/vocab.db /tmp/vocab.before.db
+            stat -c%s data/vocab.db > /tmp/vocab.before.size
+          else
+            echo 0 > /tmp/vocab.before.size
+          fi
+      - name: Fetch sources and update checksums
+        run: |
+          mkdir -p data/raw
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import urllib.request
+          from urllib.parse import urlparse
+
+          lock_path = 'data/sources.lock.json'
+          with open(lock_path) as f:
+              lock = json.load(f)
+          for src in lock['sources']:
+              name = os.path.basename(urlparse(src['url']).path)
+              dest = os.path.join('data/raw', name)
+              h = hashlib.sha256()
+              with urllib.request.urlopen(src['url'], timeout=3600) as resp, open(dest, 'wb') as out:
+                  while True:
+                      chunk = resp.read(1 << 20)
+                      if not chunk:
+                          break
+                      out.write(chunk)
+                      h.update(chunk)
+              src['sha256'] = h.hexdigest()
+          with open(lock_path, 'w') as f:
+              json.dump(lock, f, indent=2)
+              f.write('\n')
+          PY
+      - name: Build vocab.db from full sources
+        run: go run ./cmd/builddata -lock data/sources.lock.json -out data/vocab.db -raw data/raw
+      - name: Data checks and diff summary
+        id: checks
+        run: |
+          python3 - <<'PY'
+          import os
+          import sqlite3
+          import subprocess
+
+          db = sqlite3.connect('data/vocab.db')
+          cur = db.cursor()
+          bands = cur.execute('SELECT band, count, label FROM bands ORDER BY band').fetchall()
+          counts = {str(band): (count, label) for band, count, label in bands}
+          actual = dict(cur.execute('SELECT band, COUNT(*) FROM words GROUP BY band').fetchall())
+          required = {1, 2, 3}
+          if set(actual) != required:
+              raise SystemExit(f'bands missing: {required - set(actual)}')
+          for band in required:
+              count = counts.get(str(band), (0, ''))[0]
+              if count <= 0 or actual[band] != count:
+                  raise SystemExit(f'band {band}: bands.count={count}, words={actual[band]}')
+          empty_gloss = cur.execute("""
+            SELECT COUNT(*) FROM words w
+            WHERE NOT EXISTS (
+              SELECT 1 FROM senses s WHERE s.word_id = w.id AND s.n = 1 AND TRIM(s.gloss) <> ''
+            )
+          """).fetchone()[0]
+          if empty_gloss:
+              raise SystemExit(f'{empty_gloss} words have an empty first gloss')
+          empty_any = cur.execute("SELECT COUNT(*) FROM senses WHERE TRIM(gloss) = ''").fetchone()[0]
+          if empty_any:
+              raise SystemExit(f'{empty_any} senses have an empty gloss')
+          words = cur.execute('SELECT COUNT(*) FROM words').fetchone()[0]
+          related = cur.execute('SELECT COUNT(*) FROM related').fetchone()[0]
+          db.close()
+
+          before = int(open('/tmp/vocab.before.size').read().strip() or 0)
+          after = os.path.getsize('data/vocab.db')
+          delta = after - before if before else None
+          if after > 45_000_000:
+              raise SystemExit(f'vocab.db is {after} bytes, over the 45 MB data budget')
+
+          lines = [
+              '## Data refresh',
+              '',
+              f'- Words: {words}',
+              f'- Related links: {related}',
+              f'- Band rows: {", ".join(f"{band} ({counts[str(band)][1]}) {counts[str(band)][0]}" for band in sorted(required))}',
+              '- Empty glosses: 0',
+              f'- vocab.db size: {before} -> {after} bytes' + (f' (delta {delta:+d} bytes)' if delta is not None else ' (no previous cache)'),
+              '',
+              'Source checksum diff:',
+              '',
+          ]
+          body = '\n'.join(lines)
+          with open('/tmp/pr-body.md', 'w') as f:
+              f.write(body + '\n')
+          changed = subprocess.run(['git', 'diff', '--quiet', '--', 'data/sources.lock.json']).returncode != 0
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f'changed={"true" if changed else "false"}\n')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+              f.write(body + '\n')
+          print(body)
+          PY
+          {
+            echo ''
+            echo '~~~diff'
+            git diff -- data/sources.lock.json
+            echo '~~~'
+          } >> /tmp/pr-body.md
+      - name: Save updated vocab.db cache
+        if: steps.checks.outputs.changed == 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: data/vocab.db
+          key: vocab-db-${{ hashFiles('data/sources.lock.json') }}
+      - name: Open pull request
+        if: steps.checks.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          branch="data-refresh/$(date -u +%Y-%m)-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add data/sources.lock.json
+          git commit -m "Refresh vocabulary data sources"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "Refresh vocabulary data $(date -u +%Y-%m)" \
+            --body-file /tmp/pr-body.md
+          # GITHUB_TOKEN-created PRs do not trigger push/pull_request workflows.
+          gh workflow run ci.yml --ref "$branch"

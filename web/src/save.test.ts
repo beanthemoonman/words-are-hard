@@ -1,0 +1,193 @@
+import { describe, expect, it } from 'vitest'
+import {
+  BACKUP_KEY,
+  BAND_KEY,
+  SAVE_KEY,
+  THEME_KEY,
+  clearSave,
+  emptySave,
+  isSaveState,
+  loadBand,
+  loadSave,
+  loadTheme,
+  persistSave,
+  recordInteraction,
+  saveBand,
+  saveTheme,
+} from './save'
+import { lacuna, gap } from './test/helpers'
+
+const now = new Date('2026-12-14T20:10:00.000Z')
+
+function blockedStorage(): Storage {
+  return {
+    getItem() {
+      throw new Error('blocked')
+    },
+    setItem() {
+      throw new Error('blocked')
+    },
+    removeItem() {
+      throw new Error('blocked')
+    },
+  } as unknown as Storage
+}
+
+describe('save scoring and interactions', () => {
+  it('starts with an empty v1 save', () => {
+    expect(emptySave()).toEqual({ v: 1, total: 0, words: {} })
+  })
+
+  it('adds a word score once on first interaction', () => {
+    const next = recordInteraction(emptySave(), lacuna, 'view', now)
+    expect(next.total).toBe(32)
+    expect(next.words.lacuna).toEqual({
+      score: 32,
+      band: 2,
+      count: 1,
+      actions: { view: 1 },
+      first: '2026-12-14T20:10:00.000Z',
+      last: '2026-12-14T20:10:00.000Z',
+    })
+  })
+
+  it('repeat interactions raise count and actions but never score again', () => {
+    const first = recordInteraction(emptySave(), lacuna, 'view', now)
+    const later = new Date('2026-12-19T21:02:00.000Z')
+    const second = recordInteraction(first, lacuna, 'reveal', later)
+    expect(second.total).toBe(32)
+    expect(second.words.lacuna.count).toBe(2)
+    expect(second.words.lacuna.actions).toEqual({ view: 1, reveal: 1 })
+    expect(second.words.lacuna.first).toBe('2026-12-14T20:10:00.000Z')
+    expect(second.words.lacuna.last).toBe('2026-12-19T21:02:00.000Z')
+    expect(first.words.lacuna.count).toBe(1)
+    expect(first.words.lacuna.actions).toEqual({ view: 1 })
+  })
+
+  it('sums scores across words and keeps one entry per slug', () => {
+    const a = recordInteraction(emptySave(), lacuna, 'view', now)
+    const b = recordInteraction(a, gap, 'related', now)
+    const c = recordInteraction(b, lacuna, 'share', now)
+    expect(c.total).toBe(32 + 16)
+    expect(Object.keys(c.words)).toEqual(['lacuna', 'gap'])
+    expect(c.words.lacuna.count).toBe(2)
+    expect(c.words.lacuna.actions).toEqual({ view: 1, share: 1 })
+    expect(c.words.gap.band).toBe(1)
+  })
+
+  it('rejects malformed save shapes', () => {
+    expect(isSaveState(null)).toBe(false)
+    expect(isSaveState({ v: 2, total: 0, words: {} })).toBe(false)
+    expect(isSaveState({ v: 1, total: 0, words: [] })).toBe(false)
+    expect(isSaveState({ v: 1, total: 0, words: { gap: { score: 16, band: 0, count: 1, actions: {}, first: '', last: '' } } })).toBe(false)
+    expect(isSaveState({ v: 1, total: 0, words: {} })).toBe(true)
+  })
+})
+
+describe('localStorage load, backup and blocked storage', () => {
+  it('persists and reloads a valid save', () => {
+    const save = recordInteraction(emptySave(), lacuna, 'view', now)
+    expect(persistSave(save)).toBe(true)
+    const loaded = loadSave()
+    expect(loaded.blocked).toBe(false)
+    expect(loaded.save).toEqual(save)
+  })
+
+  it('backs up corrupt JSON and starts fresh without throwing', () => {
+    localStorage.setItem(SAVE_KEY, '{not json')
+    const loaded = loadSave()
+    expect(loaded.blocked).toBe(false)
+    expect(loaded.save).toEqual(emptySave())
+    expect(localStorage.getItem(BACKUP_KEY)).toBe('{not json')
+    expect(localStorage.getItem(SAVE_KEY)).toBeNull()
+  })
+
+  it('backs up an unknown version and starts fresh', () => {
+    const raw = JSON.stringify({ v: 99, total: 10, words: {} })
+    localStorage.setItem(SAVE_KEY, raw)
+    const loaded = loadSave()
+    expect(loaded.save).toEqual(emptySave())
+    expect(localStorage.getItem(BACKUP_KEY)).toBe(raw)
+  })
+
+  it('backs up a v1 save with malformed words', () => {
+    const raw = JSON.stringify({ v: 1, total: 10, words: { gap: { nope: true } } })
+    localStorage.setItem(SAVE_KEY, raw)
+    const loaded = loadSave()
+    expect(loaded.save).toEqual(emptySave())
+    expect(localStorage.getItem(BACKUP_KEY)).toBe(raw)
+  })
+
+  it('backs up an empty stored value as invalid JSON and starts fresh', () => {
+    localStorage.setItem(SAVE_KEY, '')
+    const loaded = loadSave()
+    expect(loaded.blocked).toBe(false)
+    expect(loaded.save).toEqual(emptySave())
+    expect(localStorage.getItem(BACKUP_KEY)).toBe('')
+    expect(localStorage.getItem(SAVE_KEY)).toBeNull()
+  })
+
+  it('rejects malformed actions in a v1 save', () => {
+    const base = { score: 16, band: 1, count: 1, actions: { view: 1 }, first: '', last: '' }
+    for (const actions of [{ view: 'x' }, { view: -1 }, { view: 1, bogus: 1 }, [], null]) {
+      const raw = JSON.stringify({ v: 1, total: 16, words: { gap: { ...base, actions } } })
+      expect(isSaveState(JSON.parse(raw))).toBe(false)
+      localStorage.setItem(SAVE_KEY, raw)
+      const loaded = loadSave()
+      expect(loaded.save).toEqual(emptySave())
+      expect(localStorage.getItem(BACKUP_KEY)).toBe(raw)
+      localStorage.clear()
+    }
+  })
+
+  it('keeps the save in memory when storage is blocked or missing', () => {
+    expect(loadSave(null)).toEqual({ save: emptySave(), blocked: true })
+    const storage = blockedStorage()
+    expect(loadSave(storage)).toEqual({ save: emptySave(), blocked: true })
+    expect(persistSave(emptySave(), storage)).toBe(false)
+    expect(persistSave(emptySave(), null)).toBe(false)
+    expect(clearSave(storage)).toBe(false)
+    expect(clearSave(null)).toBe(false)
+  })
+
+  it('reports blocked when storage can be read but not written', () => {
+    const readOnlyStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('quota')
+      },
+      removeItem: () => {},
+    } as unknown as Storage
+    expect(loadSave(readOnlyStorage)).toEqual({ save: emptySave(), blocked: true })
+  })
+
+  it('clears the save key', () => {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(emptySave()))
+    expect(clearSave()).toBe(true)
+    expect(localStorage.getItem(SAVE_KEY)).toBeNull()
+  })
+})
+
+describe('preferences', () => {
+  it('defaults the band to 2 and round-trips 1-3 in wah:band', () => {
+    expect(loadBand()).toBe(2)
+    localStorage.setItem(BAND_KEY, '9')
+    expect(loadBand()).toBe(2)
+    expect(saveBand(3)).toBe(true)
+    expect(localStorage.getItem(BAND_KEY)).toBe('3')
+    expect(loadBand()).toBe(3)
+    expect(saveBand(1)).toBe(true)
+    expect(loadBand()).toBe(1)
+    expect(loadBand(blockedStorage())).toBe(2)
+    expect(saveBand(2, blockedStorage())).toBe(false)
+  })
+
+  it('round-trips theme override in wah:theme', () => {
+    expect(loadTheme()).toBeNull()
+    expect(saveTheme('dark')).toBe(true)
+    expect(localStorage.getItem(THEME_KEY)).toBe('dark')
+    expect(loadTheme()).toBe('dark')
+    expect(loadTheme(blockedStorage())).toBeNull()
+    expect(saveTheme('light', blockedStorage())).toBe(false)
+  })
+})

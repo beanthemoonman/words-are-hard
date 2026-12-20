@@ -3,25 +3,29 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"flag"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
+	"words-are-hard/internal/httpapi"
+	"words-are-hard/internal/service"
 	"words-are-hard/internal/static"
 	"words-are-hard/internal/store"
 )
 
 var version = "dev" // set with -ldflags "-X main.version=..."
 
+var apiRateLimit = httpapi.RateLimitConfig{Limit: 5, Burst: 30}
+
 func main() {
 	addr := flag.String("addr", ":8080", "listen address")
 	dsn := flag.String("db", "file:data/vocab.db?mode=ro&immutable=1", "SQLite DSN")
+	rateBurst := flag.Int("rate-burst", apiRateLimit.Burst, "API rate limit token bucket burst")
 	flag.Parse()
+	apiRateLimit.Burst = *rateBurst
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 
 	if err := run(*addr, *dsn); err != nil {
@@ -35,7 +39,7 @@ func run(addr, dsn string) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	// The file never changes while we run, so read the id once and fail fast.
 	dataBuild, err := store.DataBuild(db)
 	if err != nil {
@@ -45,7 +49,7 @@ func run(addr, dsn string) error {
 	slog.Info("listening", "addr", addr, "version", version, "dataBuild", dataBuild)
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           routes(dataBuild, static.Dist()),
+		Handler:           newHandler(db, dataBuild, static.Dist()),
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       time.Minute,
@@ -53,21 +57,14 @@ func run(addr, dsn string) error {
 	return srv.ListenAndServe()
 }
 
-func routes(dataBuild string, dist fs.FS) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		json.NewEncoder(w).Encode(map[string]string{"version": version, "dataBuild": dataBuild})
-	})
-	mux.Handle("GET /api/", http.NotFoundHandler()) // unknown API paths must not get the SPA
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		// Client-side routes such as /w/lacuna are not files: serve the SPA shell.
-		name := strings.TrimPrefix(r.URL.Path, "/")
-		if info, err := fs.Stat(dist, name); err != nil || info.IsDir() {
-			name = "index.html"
-		}
-		http.ServeFileFS(w, r, dist, name)
-	})
-	return mux
+func newHandler(db *sql.DB, dataBuild string, dist fs.FS) http.Handler {
+	cfg := httpapi.Config{
+		Service:   service.New(store.New(db)),
+		Dist:      dist,
+		Version:   version,
+		DataBuild: dataBuild,
+	}
+	rate := apiRateLimit
+	cfg.RateLimit = &rate
+	return httpapi.New(cfg)
 }

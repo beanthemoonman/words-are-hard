@@ -1,1 +1,19 @@
-{ "sources": [] }
+{
+  "sources": [
+    {
+      "name": "kaikki",
+      "url": "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz",
+      "sha256": "4d03b6cba283744756c57ff661c2c6cbfe34fcf8ff513a966576cf7d97e91a99"
+    },
+    {
+      "name": "oewn",
+      "url": "https://en-word.net/downloads/english-wordnet-2025.xml.gz",
+      "sha256": "9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe"
+    },
+    {
+      "name": "subtlex",
+      "url": "https://www.lexique.org/databases/SUBTLEX-US/SUBTLEXus74286wordstextversion.tsv",
+      "sha256": "c5f86f065fc5d057fbf366433b8c5ca550aa7c24e128362dea4394f2b29c86e4"
+    }
+  ]
+}

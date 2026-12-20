@@ -25,11 +25,11 @@ func Create(path, dataBuild string) (*sql.DB, error) {
 		return nil, err
 	}
 	if _, err := db.Exec(schema); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
 	if _, err := db.Exec("INSERT INTO meta (data_build) VALUES (?)", dataBuild); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("stamp data build: %w", err)
 	}
 	return db, nil

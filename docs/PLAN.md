@@ -129,46 +129,48 @@ part: it decides the bands, the image size and whether the cards are any good.
 
 ### 1. Data spike
 
-- [ ] Choose the frequency list and confirm its license allows shipping ranks
-- [ ] Download kaikki.org English JSONL, OEWN and the list; record URLs and
+- [x] Choose the frequency list and confirm its license allows shipping ranks
+- [x] Download kaikki.org English JSONL, OEWN and the list; record URLs and
       sha256 in `sources.lock.json`
-- [ ] Stream and filter by tags and part of speech: drop archaic, obsolete,
+- [x] Stream and filter by tags and part of speech: drop archaic, obsolete,
       slang, vulgar, proper nouns and inflected forms
-- [ ] Join frequency; assign `score`, `band` and contiguous `band_seq`
-- [ ] Join OEWN synonyms and hypernyms, keeping only targets present in `words`
-- [ ] VACUUM and ANALYZE, then measure file size and rows per band
-- [ ] Fail the build on empty glosses or an empty band
-- [ ] Write `DATA-LICENSES.md`
+- [x] Join frequency; assign `score`, `band` and contiguous `band_seq`
+- [x] Join OEWN synonyms and hypernyms, keeping only targets present in `words`
+- [x] VACUUM and ANALYZE, then measure file size and rows per band
+- [x] Fail the build on empty glosses or an empty band
+- [x] Write `DATA-LICENSES.md`
+- [ ] Review 50 random words per band (user review still pending)
 
 **Exit:** 50 random words per band look right to you, and `vocab.db` is measured.
 
 ### 2. Backend
 
-- [ ] `queries.sql` with sqlc; random pick, today and related services
-- [ ] The four `/api` endpoints with the cache headers above
-- [ ] Per-IP rate limit on `/api/*`
-- [ ] Tests with a fixed RNG seed against a small fixture db built by the pipeline
+- [x] `queries.sql` with sqlc; random pick, today and related services
+- [x] The four `/api` endpoints with the cache headers above
+- [x] Per-IP rate limit on `/api/*`
+- [x] Tests with a fixed RNG seed against a small handcrafted fixture db built
+      directly through `store.Create` (`internal/fixture`)
 
 **Exit:** every endpoint passes its tests against the fixture db.
 
 ### 3. Frontend
 
-- [ ] Routes `/`, `/w/:slug`, `/today`, `/history`, `/about`
-- [ ] Card, rarity control, related list, side panel, and all six states
-- [ ] Save module with tests for scoring, corrupt data and blocked storage
-- [ ] Guess mode, keyboard shortcuts, theme toggle, share
-- [ ] Skip recently seen words: up to 200 slugs in memory, refetch on a repeat
-- [ ] Wiktionary link on every card; data licenses in the footer and on About
+- [x] Routes `/`, `/w/:slug`, `/today`, `/history`, `/about`
+- [x] Card, rarity control, related list, side panel, and all six states
+- [x] Save module with tests for scoring, corrupt data and blocked storage
+- [x] Guess mode, keyboard shortcuts, theme toggle, share
+- [x] Skip recently seen words: up to 200 slugs in memory, refetch on a repeat
+- [x] Wiktionary link on every card; data licenses in the footer and on About
 
 **Exit:** a Playwright run opens the app, taps next, reveals, follows a related
 word, shares, reopens the same card, and sees the right score in History.
 
 ### 4. CI and releases
 
-- [ ] Cache `vocab.db` in CI, keyed by the hash of `sources.lock.json`
-- [ ] golangci-lint and eslint
-- [ ] On merge to main: Trivy scan, push to GHCR, Playwright against the image
-- [ ] `data-refresh.yml`: monthly rebuild that opens a PR with a diff summary
+- [x] Cache `vocab.db` in CI, keyed by the hash of `sources.lock.json`
+- [x] golangci-lint and eslint
+- [x] On merge to main: Trivy scan, push to GHCR, Playwright against the image
+- [x] `data-refresh.yml`: monthly rebuild that opens a PR with a diff summary
 
 **Exit:** a clean push produces a scanned image under the size budget.
 
@@ -185,6 +187,31 @@ word, shares, reopens the same card, and sees the right score in History.
 
 Offline pack, ConceptNet "related ideas", topic filters, and Webster's 1913 as a
 fallback for weak definitions.
+
+## Decisions and measured data
+
+These defaults are binding for the implementation:
+
+- **Frequency source:** SUBTLEX-US (New & Brysbaert, distributed by OpenLexicon),
+  treated as CC BY-SA 4.0. Ranks, scores and bands are derived from it; see
+  `DATA-LICENSES.md`.
+- **Band cutoffs and numbering:** bands 1–3 everywhere including the save, with
+  rank 15,000–29,999 uncommon, 30,000–59,999 rare and 60,000+ obscure.
+- **Today's word:** band 2 (rare), deterministic from the UTC date.
+- **Remembered band:** `localStorage` key `wah:band`.
+- **Related words:** only targets that have cards are linked. Following a related
+  word counts `related` for the card you leave; the new card counts only when
+  acted on.
+- **Rate limiting:** per direct client IP for now; no forwarded header is trusted.
+- **Code license:** not decided in this project phase; no license file needed yet.
+
+Measured build (2026-12-20, data build `2026-12-20.99a73d04a932`):
+
+- Band rows: 8,591 uncommon / 14,882 rare / 7,072 obscure (30,545 words total).
+- `vocab.db`: 16,748,544 bytes (~15.97 MiB); 19,027 examples, 31,668 related links.
+- Related coverage: 13,215 / 30,545 words (43.3%) have at least one related link
+  (synonyms for 8,984 words, broader links for 7,880 words).
+- The 50-words-per-band editorial review is still pending.
 
 ## Open questions
 

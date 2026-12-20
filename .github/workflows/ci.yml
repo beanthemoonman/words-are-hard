@@ -1,34 +1,201 @@
 name: ci
+
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  ci:
+  test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.16.0
+      - run: npm ci
+        working-directory: web
+      - name: ESLint
+        run: npm run lint
+        working-directory: web
+      - name: Unit tests and type check
+        run: make test
+      - name: Build app binary with embedded frontend
+        run: make build
+
+  build-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Cache vocab.db by sources.lock.json hash
+        id: vocab-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: data/vocab.db
+          key: vocab-db-${{ hashFiles('data/sources.lock.json') }}
+      - name: Build vocab.db on cache miss
+        if: steps.vocab-cache.outputs.cache-hit != 'true'
+        run: make data
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: vocab-db
+          path: data/vocab.db
+          retention-days: 7
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
         working-directory: web
-      - run: make test
-      - run: docker build --build-arg VERSION=${{ github.sha }} -t app .
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+        working-directory: web
+      - name: E2E against the real server and fixture db
+        run: make e2e
+
+  image:
+    needs: [test, build-data, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Compute image tags
+        id: meta
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          {
+            echo "image=$image"
+            echo "tags<<EOF"
+            echo "words-are-hard:${GITHUB_SHA}"
+            echo "$image:${GITHUB_SHA}"
+            echo "$image:main"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: vocab-db
+          path: data
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          load: true
+          build-args: VERSION=${{ github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
       - name: Smoke test
         run: |
-          docker run -d --name app -p 8080:8080 app
-          curl --fail --retry 10 --retry-connrefused --retry-delay 1 localhost:8080/healthz
-          curl --fail localhost:8080/ | grep -q 'words are hard'
+          docker run -d --name app -p 8080:8080 words-are-hard:${{ github.sha }}
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://localhost:8080/healthz
+          curl --fail http://localhost:8080/api/random | grep -q '"slug"'
+          curl --fail http://localhost:8080/ | grep -q 'words are hard'
+          docker rm -f app
       - name: Size gate (60 MB)
         run: |
-          size=$(docker image inspect app --format '{{.Size}}')
+          size=$(docker image inspect words-are-hard:${{ github.sha }} --format '{{.Size}}')
           echo "image is $size bytes"
           test "$size" -le 60000000
+      - name: Trivy scan (fail on high CVEs)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: words-are-hard:${{ github.sha }}
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker push "${{ steps.meta.outputs.image }}:${{ github.sha }}"
+          docker push "${{ steps.meta.outputs.image }}:main"
+
+  e2e-image:
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:4173
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Compute image name
+        id: meta
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+        working-directory: web
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull pushed image
+        run: docker pull "${{ steps.meta.outputs.image }}:${{ github.sha }}"
+      - name: Run fixture database against the image
+        run: |
+          go run ./cmd/fixturedb -out data/fixture.db
+          docker run -d --name app -p 4173:4173 \
+            -v "$PWD/data/fixture.db:/tmp/fixture.db:ro" \
+            "${{ steps.meta.outputs.image }}:${{ github.sha }}" \
+            -addr :4173 -db 'file:/tmp/fixture.db?mode=ro&immutable=1' -rate-burst 1000
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/healthz
+      - name: Playwright against the pushed image
+        working-directory: web
+        run: npx playwright test
+      - name: Container logs
+        if: failure()
+        run: docker logs app
+      - name: Cleanup container
+        if: always()
+        run: docker rm -f app || true

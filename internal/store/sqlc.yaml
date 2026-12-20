@@ -1,0 +1,13 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    queries: "queries.sql"
+    schema: "schema.sql"
+    gen:
+      go:
+        package: "store"
+        out: "."
+        overrides:
+          # examples.text is NOT NULL, but LEFT JOIN makes it null on cards without an example.
+          - column: "examples.text"
+            go_type: "database/sql.NullString"
