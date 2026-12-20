@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { THEME_KEY } from './save'
-import { mockBackend, renderApp } from './test/helpers'
+import { lacuna, mockBackend, renderApp } from './test/helpers'
 
 describe('Header, navigation and theme', () => {
   it('renders logo, nav links, score pill and toggles theme with persistence', async () => {
@@ -13,6 +13,7 @@ describe('Header, navigation and theme', () => {
     const nav = screen.getByRole('navigation', { name: 'Main' })
     expect(within(nav).getByRole('link', { name: 'Random' })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).getByRole('link', { name: 'Today' })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'Revisit' })).toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: 'History' })).toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: 'About' })).toBeInTheDocument()
 
@@ -107,8 +108,7 @@ describe('Header, navigation and theme', () => {
     mockBackend()
     renderApp('/')
     await screen.findByRole('heading', { level: 1, name: 'lacuna' })
-    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal' }))
+    fireEvent.click(screen.getByRole('button', { name: lacuna.definition }))
     const pill = screen.getByRole('button', { name: 'Your score and history' })
     expect(pill).toHaveTextContent('32 pts')
     expect(pill).toHaveTextContent('32 pts · 1 words')

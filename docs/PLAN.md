@@ -10,12 +10,14 @@ A word card app for fluent English speakers. Every path leads to a card, and
 every action on a card leads to another one.
 
 - **Random word** from one of three rarity bands: uncommon, rare, obscure.
-- **Guess mode** hides the definition until you tap Reveal.
+- **Guess mode** is on from the start: pick the right definition out of up to four
+  to earn the word's points, or tap Reveal to give up.
+- **Revisit** asks about the words in your history again.
 - **Related words** link to the card for a synonym or broader word.
 - **Today's word** is the same for everyone, from the UTC date.
 - **Share link** `/w/{slug}` reopens the exact card.
-- **History and score** count the words you have interacted with, stored only in
-  your browser.
+- **History and score** count the words you have interacted with and the points
+  your correct guesses earned, stored only in your browser.
 
 Not building: accounts, server-side tracking, cookies, or any server writes.
 
@@ -66,8 +68,9 @@ data/sources.lock.json source URLs and sha256, part of the data cache key
 | `GET /healthz` (exists) | version, data build id | `no-store` |
 
 Every route also answers `HEAD`. The sample card JSON is on the design page. It
-also needs a `score` field, which the wireframes added later, and an optional
-`exampleRef`, the citation when the example is a quotation.
+also needs a `score` field, which the wireframes added later, an optional
+`exampleRef`, the citation when the example is a quotation, and `decoys`, up to
+three wrong definitions for guess mode.
 
 ### Schema
 
@@ -100,8 +103,8 @@ Mobile-first, one DOM order, with `min-width` queries.
   fine pointers only.
 - The bottom bar pads by `env(safe-area-inset-bottom)`.
 - Cards cross-fade only when `prefers-reduced-motion` allows it.
-- States to build: ready, guess, loading, error with retry, history, and empty
-  history.
+- States to build: ready, guess, loading, error with retry, history, empty
+  history, and empty revisit.
 
 ### Local save
 
@@ -109,8 +112,10 @@ Mobile-first, one DOM order, with `min-width` queries.
 shape is in `SaveSpec.dc.html`.
 
 - Score is `round(freq_rank / 1000)`. A word adds its score to the total once, on
-  first interaction; repeats raise only its count.
-- Interactions are `view`, `reveal`, `related` and `share`. Loading a page
+  the first correct guess; until then its entry has a `score` of 0. Other
+  interactions raise only its count. This replaces the rule in `SaveSpec.dc.html`,
+  which scored the first interaction; points earned that way are kept.
+- Interactions are `view`, `reveal`, `related`, `share`, `correct` and `wrong`. Loading a page
   records nothing.
 - Wrap all storage access in try/catch. If storage is unavailable, keep the save
   in memory and say so on History.
@@ -168,6 +173,7 @@ part: it decides the bands, the image size and whether the cards are any good.
 - [x] Card, rarity control, related list, side panel, and all six states
 - [x] Save module with tests for scoring, corrupt data and blocked storage
 - [x] Guess mode, keyboard shortcuts, theme toggle, share
+- [x] Multiple choice in guess mode, on by default, and `/revisit`
 - [x] Skip recently seen words: up to 200 slugs in memory for as long as
       the page is open, refetch on a repeat
 - [x] Wiktionary link on every card; data licenses in the footer and on About
@@ -217,6 +223,16 @@ These defaults are binding for the implementation:
 - **Definitions:** the broadest gloss of the first usable sense, unless that is
   only a heading, in which case the most specific one. Etymology trees are
   stripped. Examples are capped at 300 bytes.
+- **Guess mode:** on at every page load, with one pick per word. Origin and related
+  words stay hidden until the word is answered, and the today panel leaves out its
+  definition, because they would give answers away. Turning guess mode off counts
+  as a reveal. The wireframes have no multiple-choice screen; it uses the card's
+  existing styles.
+- **Decoys:** random definitions from the same band, same part of speech where
+  possible, never from a related word. Picked per request with at most 100 indexed
+  reads, so the schema is unchanged. A card with none offers only Reveal.
+- **Revisit:** least recently used word first, always as a guess, with no rarity
+  control. Words the server no longer has are skipped.
 - **Going back:** a random word keeps its slug in the history entry, so Back and
   reload show the same word. "Back to words" returns to the last card.
 - **Today's word:** band 2 (rare), deterministic from the UTC date.

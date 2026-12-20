@@ -5,9 +5,10 @@ export const BACKUP_KEY = 'wah:save:backup'
 export const BAND_KEY = 'wah:band'
 export const THEME_KEY = 'wah:theme'
 
-export type ActionKey = 'view' | 'reveal' | 'related' | 'share'
+export type ActionKey = 'view' | 'reveal' | 'related' | 'share' | 'correct' | 'wrong'
 
 export interface WordEntry {
+  /** Points earned: 0 until the word is guessed correctly. */
   score: number
   band: Band
   count: number
@@ -93,6 +94,11 @@ export function getEntry(save: SaveState, slug: string): WordEntry | undefined {
   return Object.hasOwn(save.words, slug) ? save.words[slug] : undefined
 }
 
+/** Every saved slug, least recently used first. */
+export function revisitOrder(save: SaveState): string[] {
+  return Object.keys(save.words).sort((a, b) => save.words[a].last.localeCompare(save.words[b].last))
+}
+
 export function loadSave(storage: Storage | null = defaultStorage()): SaveLoad {
   if (!storage) return { save: emptySave(), blocked: true }
   let raw: string | null
@@ -137,6 +143,7 @@ export function persistSave(save: SaveState, storage: Storage | null = defaultSt
   }
 }
 
+/** Counts an interaction. Only a correct guess earns the word's points, and only once. */
 export function recordInteraction(
   save: SaveState,
   card: Pick<Card, 'slug' | 'score' | 'band'>,
@@ -146,24 +153,28 @@ export function recordInteraction(
   const iso = now.toISOString()
   const existing = getEntry(save, card.slug)
   const words = { ...save.words }
+  const before = existing?.score ?? 0
+  const score = before || (action === 'correct' ? card.score : 0)
+  const total = save.total + score - before
   if (existing) {
     words[card.slug] = {
       ...existing,
+      score,
       count: existing.count + 1,
       actions: { ...existing.actions, [action]: (existing.actions[action] ?? 0) + 1 },
       last: iso,
     }
-    return { ...save, words }
+    return { ...save, total, words }
   }
   words[card.slug] = {
-    score: card.score,
+    score,
     band: card.band,
     count: 1,
     actions: { [action]: 1 },
     first: iso,
     last: iso,
   }
-  return { v: 1, total: save.total + card.score, words }
+  return { v: 1, total, words }
 }
 
 export function clearSave(storage: Storage | null = defaultStorage()): boolean {

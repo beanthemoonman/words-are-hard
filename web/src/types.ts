@@ -16,6 +16,8 @@ export interface Card {
   bandLabel: BandLabel
   score: number
   definition: string
+  /** Wrong definitions for guess mode. Missing on cards cached before they existed. */
+  decoys?: string[]
   example: string | null
   exampleRef?: string
   etymology: string | null

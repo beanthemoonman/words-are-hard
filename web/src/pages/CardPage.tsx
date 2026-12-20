@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate, type Location } from 'react-router-dom'
+import { Link, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { api, ApiError } from '../api'
 import { KeyboardPanel, TodayPanel } from '../components/SidePanels'
 import { RarityControl } from '../components/RarityControl'
@@ -9,12 +9,12 @@ import type { CardSession } from '../hooks/useCardSession'
 import { useKeyboard } from '../hooks/useKeyboard'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useSave } from '../hooks/useSave'
-import { getEntry, loadBand, saveBand } from '../save'
+import { getEntry, loadBand, revisitOrder, saveBand } from '../save'
 import { copyText, wordUrl } from '../share'
 import type { Band, Card, RelatedLink } from '../types'
 
-type LoadTarget = { type: 'random'; band: Band } | { type: 'word'; slug: string } | { type: 'today' }
-type Status = 'loading' | 'ready' | 'error'
+type LoadTarget = { type: 'random'; band: Band } | { type: 'word'; slug: string } | { type: 'today' } | { type: 'revisit' }
+type Status = 'loading' | 'ready' | 'error' | 'empty'
 
 const MAX_RANDOM_ATTEMPTS = 6
 
@@ -29,7 +29,7 @@ function slugFromPath(pathname: string): string | null {
 }
 
 /**
- * Every load starts from a history entry. A random word has no URL of its own,
+ * Every load starts from a history entry. A random or revisited word has no URL of its own,
  * so its slug is kept in the entry's state once it has loaded; going back or
  * reloading then shows the same word.
  */
@@ -42,7 +42,18 @@ interface EntryState {
 function targetFor(location: Location, band: Band): LoadTarget {
   if (location.pathname === '/today') return { type: 'today' }
   const slug = slugFromPath(location.pathname) ?? (location.state as EntryState | null)?.slug
-  return slug ? { type: 'word', slug } : { type: 'random', band }
+  if (slug) return { type: 'word', slug }
+  return location.pathname === '/revisit' ? { type: 'revisit' } : { type: 'random', band }
+}
+
+function EmptyRevisit() {
+  return (
+    <div className="error">
+      <h1 className="error-title">No words to revisit yet</h1>
+      <div className="error-text">Words you have gone through come back here for another guess.</div>
+      <Link to="/">Get a random word</Link>
+    </div>
+  )
 }
 
 function LoadingState() {
@@ -102,6 +113,9 @@ export function CardPage({ session }: { session: CardSession }) {
   const navigate = useNavigate()
   const { save, record } = useSave()
   const { has, add } = session.seen
+  const saveRef = useRef(save)
+  saveRef.current = save
+  const revisiting = location.pathname === '/revisit'
 
   const [band, setBand] = useState<Band>(() => loadBand())
   const bandRef = useRef(band)
@@ -111,8 +125,10 @@ export function CardPage({ session }: { session: CardSession }) {
   const [errorStatus, setErrorStatus] = useState<number | null>(null)
   const [card, setCard] = useState<Card | null>(null)
   const [related, setRelated] = useState<RelatedLink[]>([])
-  const [guessOn, setGuessOn] = useState(session.guessOn)
-  const [revealed, setRevealed] = useState(false)
+  const [guessSetting, setGuessSetting] = useState(session.guessOn)
+  const guessOn = revisiting || guessSetting
+  const [answered, setAnswered] = useState<CardSession['answered']>(null)
+  const hidden = guessOn && !answered
   const [shareMessage, setShareMessage] = useState('')
   const [todayCard, setTodayCard] = useState<Card | null>(null)
   const wide = useMediaQuery('(min-width: 1024px)')
@@ -137,6 +153,25 @@ export function CardPage({ session }: { session: CardSession }) {
     [has],
   )
 
+  /** The saved word left alone the longest, or null when there is none to show. */
+  const fetchRevisit = useCallback(
+    async (current: string | undefined): Promise<Card | null> => {
+      const slugs = revisitOrder(saveRef.current).filter((slug) => slug !== current)
+      if (current && getEntry(saveRef.current, current)) slugs.push(current)
+      for (const slug of slugs) {
+        if (session.gone.has(slug)) continue
+        try {
+          return await api.word(slug)
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 404) throw error
+          session.gone.add(slug)
+        }
+      }
+      return null
+    },
+    [session],
+  )
+
   const loadTarget = useCallback(
     async (target: LoadTarget, options: { recordView?: boolean } = {}) => {
       const requestId = requestRef.current + 1
@@ -144,23 +179,33 @@ export function CardPage({ session }: { session: CardSession }) {
       const recordView = options.recordView ?? false
       lastRequestRef.current = { target, recordView }
       setStatus('loading')
+      const current = cardRef.current?.slug
       cardRef.current = null
       setCard(null)
       setRelated([])
-      setRevealed(target.type === 'word' && session.revealed === target.slug)
+      setAnswered(target.type === 'word' && session.answered?.slug === target.slug ? session.answered : null)
       setShareMessage('')
 
       try {
-        let next: Card
+        let next: Card | null
         if (target.type === 'word') {
           next = await api.word(target.slug)
         } else if (target.type === 'today') {
           next = await api.today()
+        } else if (target.type === 'revisit') {
+          next = await fetchRevisit(current)
         } else {
           next = await fetchRandom(target.band)
         }
         if (requestId !== requestRef.current) return
+        if (!next) {
+          focusHeadingRef.current = false
+          setStatus('empty')
+          return
+        }
 
+        // Dealt again rather than returned to, so it is a new question.
+        if (target.type !== 'word' && session.answered?.slug === next.slug) session.answered = null
         add(next.slug)
         cardRef.current = next
         setCard(next)
@@ -168,6 +213,7 @@ export function CardPage({ session }: { session: CardSession }) {
         setStatus('ready')
         if (recordView) record(next, 'view')
         if (target.type === 'random') navigate('/', { replace: true, state: { slug: next.slug } })
+        if (target.type === 'revisit') navigate('/revisit', { replace: true, state: { slug: next.slug } })
 
         void api
           .related(next.slug)
@@ -185,7 +231,7 @@ export function CardPage({ session }: { session: CardSession }) {
         setStatus('error')
       }
     },
-    [add, fetchRandom, navigate, record, session],
+    [add, fetchRandom, fetchRevisit, navigate, record, session],
   )
 
   useEffect(() => {
@@ -193,7 +239,7 @@ export function CardPage({ session }: { session: CardSession }) {
       focusHeadingRef.current = false
       headingRef.current?.focus()
     }
-  }, [status, card, revealed])
+  }, [status, card, answered])
 
   useEffect(() => {
     const target = targetFor(location, bandRef.current)
@@ -230,10 +276,12 @@ export function CardPage({ session }: { session: CardSession }) {
   const nextWord = () => {
     focusHeadingRef.current = true
     const state: EntryState = { next: true }
-    navigate('/', { replace: location.pathname === '/', state })
+    const path = revisiting ? '/revisit' : '/'
+    navigate(path, { replace: location.pathname === path, state })
   }
 
   const selectBand = (nextBand: Band) => {
+    if (revisiting) return
     setBand(nextBand)
     bandRef.current = nextBand
     saveBand(nextBand)
@@ -251,19 +299,39 @@ export function CardPage({ session }: { session: CardSession }) {
     }
   }
 
+  const answer = (slug: string, result = '') => {
+    session.answered = { slug, result }
+    setAnswered(session.answered)
+  }
+
   const toggleGuess = () => {
-    session.guessOn = !guessOn
-    session.revealed = null
-    setGuessOn(!guessOn)
-    setRevealed(false)
+    if (!card) return
+    // Turning it off shows the definition, which is giving up on this word.
+    // Turning it on leaves a definition already shown, so it starts with the next word.
+    if (hidden) record(card, 'reveal')
+    if (!answered) answer(card.slug)
+    session.guessOn = !guessSetting
+    setGuessSetting(!guessSetting)
   }
 
   const reveal = () => {
-    if (!card || !guessOn || revealed) return
+    if (!card || !hidden) return
     focusHeadingRef.current = true
-    session.revealed = card.slug
-    setRevealed(true)
+    answer(card.slug)
     record(card, 'reveal')
+  }
+
+  const guess = (definition: string) => {
+    if (!card || !hidden) return
+    focusHeadingRef.current = true
+    if (definition !== card.definition) {
+      answer(card.slug, `Not quite. You picked “${definition}” The right answer is:`)
+      record(card, 'wrong')
+      return
+    }
+    const earned = (getEntry(save, card.slug)?.score ?? 0) > 0
+    answer(card.slug, earned ? 'Correct! You already have the points for this word.' : `Correct! +${card.score} pts`)
+    record(card, 'correct')
   }
 
   const share = async () => {
@@ -288,7 +356,7 @@ export function CardPage({ session }: { session: CardSession }) {
     onReveal: reveal,
     onBand: selectBand,
     onHistory: () => navigate('/history'),
-    revealEnabled: status === 'ready' && !!card && guessOn && !revealed,
+    revealEnabled: status === 'ready' && !!card && hidden,
   })
 
   return (
@@ -296,19 +364,22 @@ export function CardPage({ session }: { session: CardSession }) {
       <div className="sr-only" role="status" aria-live="polite">
         {status === 'ready' && card ? `Showing ${card.lemma}` : ''}
       </div>
-      <RarityControl band={band} onChange={selectBand} />
-      <div className={`layout${wide && related.length > 0 ? ' has-related' : ''}`}>
+      {revisiting ? null : <RarityControl band={band} onChange={selectBand} />}
+      <div className={`layout${wide && !hidden && related.length > 0 ? ' has-related' : ''}`}>
         <section className="card" aria-label="Word card" aria-busy={status === 'loading'}>
           {status === 'loading' ? <LoadingState /> : null}
           {status === 'error' ? <ErrorState status={errorStatus} onRetry={retry} onNext={nextWord} /> : null}
+          {status === 'empty' ? <EmptyRevisit /> : null}
           {status === 'ready' && card ? (
             <WordCard
               key={card.slug}
               card={card}
               entry={getEntry(save, card.slug)}
               guessOn={guessOn}
-              revealed={revealed}
-              onToggleGuess={toggleGuess}
+              hidden={hidden}
+              result={answered?.result ?? ''}
+              onToggleGuess={revisiting ? undefined : toggleGuess}
+              onGuess={guess}
               onReveal={reveal}
               onNext={nextWord}
               onShare={() => {
@@ -316,20 +387,21 @@ export function CardPage({ session }: { session: CardSession }) {
               }}
               shareMessage={shareMessage}
               headingRef={headingRef}
-              related={wide ? undefined : related}
-              onFollow={wide ? undefined : followRelated}
+              related={wide || hidden ? undefined : related}
+              onFollow={wide || hidden ? undefined : followRelated}
             />
           ) : null}
         </section>
         <div className="side">
-          <TodayPanel card={todayCard} />
-          {status === 'ready' && wide && related.length > 0 ? (
+          {/* Guess mode would be spoiled by the definition of a word you can open next. */}
+          <TodayPanel card={todayCard} hideDefinition={guessOn} />
+          {status === 'ready' && wide && !hidden && related.length > 0 ? (
             <RelatedList related={related} onFollow={followRelated} />
           ) : null}
-          <KeyboardPanel />
+          <KeyboardPanel rarity={!revisiting} />
         </div>
       </div>
-      {status !== 'ready' ? (
+      {status === 'loading' || status === 'error' ? (
         <div className="actions actions-standalone" aria-label="Card actions">
           <button
             type="button"

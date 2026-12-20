@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { vi } from 'vitest'
 import { AppRoutes } from '../App'
@@ -33,6 +33,7 @@ export const lacuna = makeCard({
   bandLabel: 'rare',
   score: 32,
   definition: 'A gap or missing part, especially in a text or an argument.',
+  decoys: ['Noisy and difficult to control.', 'To bask in the sun.', 'A soft whispering sound.'],
   example: 'The diary has a lacuna covering the whole summer.',
   etymology: "From Latin lacuna, 'hollow, pool'.",
   related: [
@@ -169,6 +170,11 @@ export function mockBackend(options: BackendOptions = {}) {
     }
     return makeResponse({ error: 'not found' }, false, 404)
   })
+}
+
+/** Shows the definition, origin and related words of a card that has not been answered. */
+export function giveUp() {
+  fireEvent.click(screen.getByRole('button', { name: 'Reveal' }))
 }
 
 export function renderApp(path = '/') {

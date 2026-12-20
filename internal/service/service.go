@@ -166,6 +166,50 @@ func todaySeq(date string, count int) int64 {
 	return int64(h.Sum64()%uint64(count)) + 1
 }
 
+const (
+	maxDecoys     = 3
+	maxDecoyDraws = 100 // bounds the indexed reads for rare parts of speech
+)
+
+// decoys returns up to maxDecoys wrong definitions from random words in the
+// same band, preferring the same part of speech. Related words are left out
+// because their definitions could also be right. Small bands may yield fewer.
+func (s *Service) decoys(ctx context.Context, f cardFields, links []api.RelatedLink) ([]string, error) {
+	count, err := s.q.BandCount(ctx, int64(f.band))
+	if err != nil {
+		return nil, fmt.Errorf("decoy band %d count: %w", f.band, err)
+	}
+	skip := map[string]bool{f.slug: true}
+	for _, l := range links {
+		skip[l.Slug] = true
+	}
+	used := map[string]bool{f.definition: true}
+	same, other := []string{}, []string{}
+	drawn := map[int64]bool{}
+	for len(same) < maxDecoys && len(drawn) < min(int(count), maxDecoyDraws) {
+		seq := int64(1 + s.rng.IntN(int(count)))
+		if drawn[seq] {
+			continue
+		}
+		drawn[seq] = true
+		row, err := s.q.RandomCard(ctx, store.RandomCardParams{Band: int64(f.band), BandSeq: seq})
+		if err != nil {
+			return nil, fmt.Errorf("decoy band %d seq %d: %w", f.band, seq, err)
+		}
+		if skip[row.Slug] || used[row.Definition] {
+			continue
+		}
+		used[row.Definition] = true
+		if row.Pos == f.pos {
+			same = append(same, row.Definition)
+		} else {
+			other = append(other, row.Definition)
+		}
+	}
+	all := append(same, other...)
+	return all[:min(len(all), maxDecoys)], nil
+}
+
 type cardFields struct {
 	slug, lemma, pos        string
 	ipa, etymology, example *string
@@ -182,6 +226,10 @@ func (s *Service) card(ctx context.Context, f cardFields) (api.Card, error) {
 	if err != nil {
 		return api.Card{}, err
 	}
+	decoys, err := s.decoys(ctx, f, links)
+	if err != nil {
+		return api.Card{}, err
+	}
 	return api.Card{
 		Slug:       f.slug,
 		Lemma:      f.lemma,
@@ -191,6 +239,7 @@ func (s *Service) card(ctx context.Context, f cardFields) (api.Card, error) {
 		BandLabel:  f.bandLabel,
 		Score:      f.score,
 		Definition: f.definition,
+		Decoys:     decoys,
 		Example:    f.example,
 		ExampleRef: f.exampleRef,
 		Etymology:  f.etymology,

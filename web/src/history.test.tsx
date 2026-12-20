@@ -197,7 +197,6 @@ describe('History page', () => {
     })
     renderApp('/')
     await screen.findByRole('heading', { level: 1, name: 'lacuna' })
-    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Reveal' }))
 
     fireEvent.keyDown(document.body, { key: 'h' })

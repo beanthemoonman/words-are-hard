@@ -6,6 +6,7 @@ import type { ResolvedTheme } from '../hooks/useTheme'
 const NAV_ITEMS = [
   { label: 'Random', to: '/' },
   { label: 'Today', to: '/today' },
+  { label: 'Revisit', to: '/revisit' },
   { label: 'History', to: '/history' },
   { label: 'About', to: '/about' },
 ]

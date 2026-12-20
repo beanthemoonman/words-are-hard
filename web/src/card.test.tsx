@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { BACKUP_KEY, SAVE_KEY } from './save'
 import {
   gap,
+  giveUp,
   lacuna,
   makeCard,
   makeResponse,
@@ -19,6 +20,11 @@ const SAVE_KEY_NAME = SAVE_KEY
 function storedSave() {
   const raw = localStorage.getItem(SAVE_KEY_NAME)
   return raw ? JSON.parse(raw) : null
+}
+
+function choices() {
+  const group = screen.queryByRole('group', { name: 'Choose the definition' })
+  return group ? within(group).getAllByRole('button') : []
 }
 
 function stubClipboard(writeText: (text: string) => Promise<void>) {
@@ -77,12 +83,14 @@ describe('card states', () => {
     const fetchMock = mockBackend()
     renderApp('/')
     expect(await screen.findByRole('heading', { level: 1, name: 'lacuna' })).toBeInTheDocument()
+    expect(screen.getByText('New')).toBeInTheDocument()
+    expect(storedSave()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
     expect(screen.getByText('noun · /ləˈkjuːnə/')).toBeInTheDocument()
     expect(screen.getByText(lacuna.definition)).toBeInTheDocument()
     expect(screen.getByText('“The diary has a lacuna covering the whole summer.”')).toBeInTheDocument()
     expect(screen.getByText("Origin: From Latin lacuna, 'hollow, pool'.")).toBeInTheDocument()
     expect(screen.getByText('Rare · 32 pts')).toBeInTheDocument()
-    expect(screen.getByText('New')).toBeInTheDocument()
 
     const source = screen.getByRole('link', { name: 'Source: Wiktionary' })
     expect(source).toHaveAttribute('href', 'https://en.wiktionary.org/wiki/lacuna')
@@ -103,7 +111,6 @@ describe('card states', () => {
     expect(urls).toContain('/api/today')
 
     await waitFor(() => expect(screen.getByText('quotidian')).toBeInTheDocument())
-    expect(storedSave()).toBeNull()
   })
 
   it('records nothing on exact word load and shows null IPA/example/origin cleanly', async () => {
@@ -127,30 +134,30 @@ describe('card states', () => {
 })
 
 describe('guess mode and reveal', () => {
-  it('hides the definition, reveals it once per reveal and counts repeats without extra score', async () => {
+  it('starts on, and Reveal or turning it off gives up the word for no points', async () => {
     mockBackend()
     renderApp('/')
     await screen.findByRole('heading', { level: 1, name: 'lacuna' })
 
     const guess = screen.getByRole('button', { name: /Guess mode/ })
-    expect(guess).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.queryByText('Definition hidden. Make your guess, then tap Reveal.')).not.toBeInTheDocument()
-
-    fireEvent.click(guess)
     expect(guess).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText('Definition hidden. Make your guess, then tap Reveal.')).toBeInTheDocument()
-    expect(screen.queryByText(lacuna.definition)).not.toBeInTheDocument()
+    expect(choices()).toHaveLength(4)
+    expect(screen.queryByText(/Origin:/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Related words' })).not.toBeInTheDocument()
     const reveal = screen.getByRole('button', { name: 'Reveal' })
     expect(reveal).toBeEnabled()
 
     fireEvent.click(reveal)
+    expect(choices()).toHaveLength(0)
     expect(screen.getByText(lacuna.definition)).toBeInTheDocument()
+    expect(screen.getByText(/Origin:/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Related words' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reveal' })).toBeDisabled()
     expect(screen.getByText('Seen 1×')).toBeInTheDocument()
     let save = storedSave()
-    expect(save.total).toBe(32)
+    expect(save.total).toBe(0)
     expect(save.words.lacuna).toMatchObject({
-      score: 32,
+      score: 0,
       band: 2,
       count: 1,
       actions: { reveal: 1 },
@@ -163,13 +170,140 @@ describe('guess mode and reveal', () => {
     fireEvent.click(guess)
     expect(guess).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByText(lacuna.definition)).toBeInTheDocument()
+    // The definition has been seen, so turning it back on does not ask again.
     fireEvent.click(guess)
-    expect(screen.queryByText(lacuna.definition)).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal' }))
+    expect(guess).toHaveAttribute('aria-pressed', 'true')
+    expect(choices()).toHaveLength(0)
     save = storedSave()
-    expect(save.total).toBe(32)
-    expect(save.words.lacuna.count).toBe(2)
-    expect(save.words.lacuna.actions).toEqual({ reveal: 2 })
+    expect(save.total).toBe(0)
+    expect(save.words.lacuna.actions).toEqual({ reveal: 1 })
+  })
+
+  it('counts turning guess mode off as a reveal, and keeps it off for the next word', async () => {
+    mockBackend({ random: () => [lacuna, sedulous] })
+    renderApp('/')
+    await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
+    expect(screen.getByText(lacuna.definition)).toBeInTheDocument()
+    expect(storedSave().words.lacuna).toMatchObject({ score: 0, actions: { reveal: 1 } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next word' }))
+    await screen.findByRole('heading', { level: 1, name: 'sedulous' })
+    expect(screen.getByText(sedulous.definition)).toBeInTheDocument()
+  })
+
+  it('gives the points for a correct pick and then shows the full card', async () => {
+    mockBackend()
+    renderApp('/')
+    await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    expect(choices().map((c) => c.textContent).sort()).toEqual([lacuna.definition, ...(lacuna.decoys ?? [])].sort())
+
+    fireEvent.click(screen.getByRole('button', { name: lacuna.definition }))
+    expect(screen.getByText('Correct! +32 pts')).toBeInTheDocument()
+    expect(choices()).toHaveLength(0)
+    expect(screen.getByText(lacuna.definition)).toBeInTheDocument()
+    expect(screen.getByText(/Origin:/)).toBeInTheDocument()
+    expect(storedSave()).toMatchObject({ total: 32, words: { lacuna: { score: 32, actions: { correct: 1 } } } })
+  })
+
+  it('gives nothing for a wrong pick, shows the right answer and allows no second pick', async () => {
+    mockBackend()
+    renderApp('/')
+    await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    fireEvent.click(screen.getByRole('button', { name: 'To bask in the sun.' }))
+    expect(screen.getByText(/Not quite\. You picked “To bask in the sun\.”/)).toBeInTheDocument()
+    expect(screen.getByText(lacuna.definition)).toBeInTheDocument()
+    expect(choices()).toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Reveal' })).toBeDisabled()
+    expect(storedSave()).toMatchObject({ total: 0, words: { lacuna: { score: 0, count: 1, actions: { wrong: 1 } } } })
+  })
+
+  it('offers only Reveal for a card without decoys', async () => {
+    mockBackend()
+    renderApp('/w/gap')
+    await screen.findByRole('heading', { level: 1, name: 'gap' })
+    expect(screen.getByText('Definition hidden. Make your guess, then tap Reveal.')).toBeInTheDocument()
+    expect(choices()).toHaveLength(0)
+    giveUp()
+    expect(screen.getByText(gap.definition)).toBeInTheDocument()
+  })
+})
+
+describe('revisit', () => {
+  const entry = (day: number, score = 0) => ({
+    score,
+    band: 2,
+    count: 1,
+    actions: { wrong: 1 },
+    first: '2026-12-01T12:00:00.000Z',
+    last: `2026-12-0${day}T12:00:00.000Z`,
+  })
+  const seed = (words: Record<string, ReturnType<typeof entry>>) => {
+    const total = Object.values(words).reduce((sum, word) => sum + word.score, 0)
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, total, words }))
+  }
+
+  it('asks about saved words, oldest first, and lets a missed one earn its points', async () => {
+    seed({ sedulous: entry(5, 45), lacuna: entry(2) })
+    const fetchMock = mockBackend()
+    renderApp('/revisit')
+    await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    expect(screen.queryByRole('button', { name: /Guess mode/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Obscure' })).not.toBeInTheDocument()
+    expect(choices()).toHaveLength(4)
+
+    fireEvent.click(screen.getByRole('button', { name: lacuna.definition }))
+    expect(screen.getByText('Correct! +32 pts')).toBeInTheDocument()
+    expect(storedSave().total).toBe(45 + 32)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next word' }))
+    await screen.findByRole('heading', { level: 1, name: 'sedulous' })
+    fireEvent.click(screen.getByRole('button', { name: 'Next word' }))
+    await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    fireEvent.click(screen.getByRole('button', { name: lacuna.definition }))
+    expect(screen.getByText('Correct! You already have the points for this word.')).toBeInTheDocument()
+    expect(storedSave().total).toBe(45 + 32)
+    expect(fetchMock.mock.calls.map((call) => String(call[0])).filter((url) => url.startsWith('/api/random'))).toEqual([])
+  })
+
+  it('keeps asking even when guess mode is off, and ignores the rarity keys', async () => {
+    seed({ lacuna: entry(2) })
+    mockBackend({ random: () => sedulous })
+    renderApp('/')
+    await screen.findByRole('heading', { level: 1, name: 'sedulous' })
+    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
+    fireEvent.click(screen.getByRole('link', { name: 'Revisit' }))
+    await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    expect(choices()).toHaveLength(4)
+    fireEvent.keyDown(document.body, { key: '3' })
+    expect(screen.getByRole('heading', { level: 1, name: 'lacuna' })).toBeInTheDocument()
+    expect(localStorage.getItem('wah:band')).toBeNull()
+  })
+
+  it('skips words the server no longer has, asking for each once', async () => {
+    seed({ removed: entry(1), lacuna: entry(2), sedulous: entry(3) })
+    const fetchMock = mockBackend()
+    renderApp('/revisit')
+    await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    fireEvent.click(screen.getByRole('button', { name: 'Next word' }))
+    await screen.findByRole('heading', { level: 1, name: 'sedulous' })
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]))
+    expect(urls.filter((url) => url === '/api/word/removed')).toHaveLength(1)
+  })
+
+  it('shows an error instead of skipping when the server fails', async () => {
+    seed({ lacuna: entry(2) })
+    mockApi(() => makeResponse({ error: 'down' }, false, 500))
+    renderApp('/revisit')
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load a word")
+  })
+
+  it('says so when there is nothing to revisit', async () => {
+    mockBackend()
+    renderApp('/revisit')
+    expect(await screen.findByRole('heading', { level: 1, name: 'No words to revisit yet' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: 'Get a random word' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'lacuna' })).toBeInTheDocument()
   })
 })
 
@@ -194,7 +328,7 @@ describe('next word, seen retries and band changes', () => {
     expect(randomCalls).toBe(3)
     expect(screen.getByText('Seen 1×')).toBeInTheDocument()
     const save = storedSave()
-    expect(save.total).toBe(45)
+    expect(save.total).toBe(0)
     expect(save.words.lacuna).toBeUndefined()
     expect(save.words.sedulous).toMatchObject({ count: 1, actions: { view: 1 } })
   })
@@ -215,7 +349,7 @@ describe('next word, seen retries and band changes', () => {
     await waitFor(() => expect(randomCalls).toBe(7))
     expect(await screen.findByRole('heading', { level: 1, name: 'lacuna' })).toBeInTheDocument()
     await waitFor(() => expect(storedSave()?.words.lacuna.count).toBe(1))
-    expect(storedSave().total).toBe(32)
+    expect(storedSave().total).toBe(0)
   })
 
   it('changes band, persists wah:band and records view for the new card', async () => {
@@ -228,7 +362,7 @@ describe('next word, seen retries and band changes', () => {
     expect(screen.getByRole('button', { name: 'Obscure' })).toHaveAttribute('aria-pressed', 'true')
     expect(localStorage.getItem('wah:band')).toBe('3')
     const save = storedSave()
-    expect(save.total).toBe(71)
+    expect(save.total).toBe(0)
     expect(save.words.susurrus).toMatchObject({ band: 3, actions: { view: 1 } })
     const urls = fetchMock.mock.calls.map((call) => String(call[0]))
     expect(urls).toContain('/api/random?band=3')
@@ -253,12 +387,13 @@ describe('related words, share and side panel navigation', () => {
     await screen.findByRole('heading', { level: 1, name: 'lacuna' })
     expect(storedSave()).toBeNull()
 
+    giveUp()
     fireEvent.click(screen.getByRole('button', { name: /gap/ }))
     expect(await screen.findByRole('heading', { level: 1, name: 'gap' })).toBeInTheDocument()
     expect(screen.getByText('New')).toBeInTheDocument()
     const save = storedSave()
-    expect(save.total).toBe(32)
-    expect(save.words.lacuna).toMatchObject({ count: 1, actions: { related: 1 }, band: 2 })
+    expect(save.total).toBe(0)
+    expect(save.words.lacuna).toMatchObject({ count: 2, actions: { reveal: 1, related: 1 }, band: 2 })
     expect(save.words.gap).toBeUndefined()
     const urls = fetchMock.mock.calls.map((call) => String(call[0]))
     expect(urls).toContain('/api/word/gap')
@@ -275,7 +410,7 @@ describe('related words, share and side panel navigation', () => {
     expect(await screen.findByText('Link copied')).toBeInTheDocument()
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/w/lacuna`)
     const save = storedSave()
-    expect(save.total).toBe(32)
+    expect(save.total).toBe(0)
     expect(save.words.lacuna).toMatchObject({ count: 1, actions: { share: 1 } })
   })
 
@@ -309,11 +444,11 @@ describe('keyboard shortcuts', () => {
     mockBackend()
     renderApp('/')
     await screen.findByRole('heading', { level: 1, name: 'lacuna' })
-    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
-    expect(screen.queryByText(lacuna.definition)).not.toBeInTheDocument()
+    expect(choices()).toHaveLength(4)
 
     const notCancelled = fireEvent.keyDown(document.body, { key: ' ', code: 'Space' })
     expect(notCancelled).toBe(false)
+    expect(choices()).toHaveLength(0)
     expect(screen.getByText(lacuna.definition)).toBeInTheDocument()
     expect(storedSave().words.lacuna.actions).toEqual({ reveal: 1 })
   })
@@ -322,11 +457,10 @@ describe('keyboard shortcuts', () => {
     mockBackend()
     renderApp('/')
     await screen.findByRole('heading', { level: 1, name: 'lacuna' })
-    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
     const reveal = screen.getByRole('button', { name: 'Reveal' })
     const notCancelled = fireEvent.keyDown(reveal, { key: ' ', code: 'Space' })
     expect(notCancelled).toBe(true)
-    expect(screen.queryByText(lacuna.definition)).not.toBeInTheDocument()
+    expect(choices()).toHaveLength(4)
     expect(storedSave()).toBeNull()
   })
 
@@ -367,14 +501,13 @@ describe('keyboard shortcuts', () => {
     const fetchMock = mockBackend()
     renderApp('/')
     await screen.findByRole('heading', { level: 1, name: 'lacuna' })
-    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
     const input = document.createElement('input')
     document.body.appendChild(input)
     input.focus()
     const callsBefore = fetchMock.mock.calls.length
 
     fireEvent.keyDown(input, { key: ' ', bubbles: true })
-    expect(screen.queryByText(lacuna.definition)).not.toBeInTheDocument()
+    expect(choices()).toHaveLength(4)
     fireEvent.keyDown(input, { key: 'n', bubbles: true })
     fireEvent.keyDown(input, { key: 'h', bubbles: true })
     expect(screen.getByRole('heading', { level: 1, name: 'lacuna' })).toBeInTheDocument()
@@ -398,8 +531,7 @@ describe('blocked storage on the card', () => {
     mockBackend()
     renderApp('/')
     await screen.findByRole('heading', { level: 1, name: 'lacuna' })
-    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal' }))
+    fireEvent.click(screen.getByRole('button', { name: lacuna.definition }))
 
     expect(screen.getByRole('button', { name: 'Your score and history' })).toHaveTextContent('32 pts')
     fireEvent.keyDown(document.body, { key: 'h' })
@@ -434,7 +566,7 @@ describe('error edge cases', () => {
     fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'gap' })).toBeInTheDocument()
     expect(storedSave().words.gap.actions).toEqual({ view: 1 })
-    expect(storedSave().total).toBe(16)
+    expect(storedSave().total).toBe(0)
   })
 })
 
@@ -468,14 +600,13 @@ describe('error messages', () => {
 
 describe('words and saves that need care', () => {
   it('treats "constructor" like any other word', async () => {
-    const constructor = makeCard({ slug: 'constructor', score: 59 })
+    const constructor = makeCard({ slug: 'constructor', score: 59, decoys: ['Something else.'] })
     const words: Record<string, typeof constructor> = { constructor }
     mockBackend({ words })
     renderApp('/w/constructor')
     await screen.findByRole('heading', { level: 1, name: 'constructor' })
     expect(screen.getByText('New')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal' }))
+    fireEvent.click(screen.getByRole('button', { name: constructor.definition }))
     expect(screen.getByText('Seen 1×')).toBeInTheDocument()
     expect(storedSave().total).toBe(59)
   })
@@ -490,7 +621,7 @@ describe('words and saves that need care', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next word' }))
     await screen.findByRole('heading', { level: 1, name: 'sedulous' })
     expect(Object.keys(storedSave().words)).toEqual(['gap', 'sedulous'])
-    expect(storedSave().total).toBe(16 + 45)
+    expect(storedSave().total).toBe(16)
   })
 
   it('never overwrites a save it could neither read nor back up', async () => {
@@ -506,7 +637,7 @@ describe('words and saves that need care', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next word' }))
     await screen.findByRole('heading', { level: 1, name: 'sedulous' })
     expect(localStorage.getItem(SAVE_KEY)).toBe('{not json')
-    expect(screen.getByRole('button', { name: 'Your score and history' })).toHaveTextContent('45 pts')
+    expect(screen.getByRole('button', { name: 'Your score and history' })).toHaveTextContent('0 pts · 1 words')
   })
 
   it('shows the citation under a quotation', async () => {
@@ -531,7 +662,6 @@ describe('accessibility and layout structure', () => {
     await waitFor(() => expect(document.activeElement).toBe(nextHeading))
     expect(screen.getByText('Showing sedulous')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
     const reveal = screen.getByRole('button', { name: 'Reveal' })
     reveal.focus()
     fireEvent.click(reveal)
@@ -570,6 +700,7 @@ describe('accessibility and layout structure', () => {
     const narrowMock = mockMatch(false)
     const narrow = renderApp('/w/lacuna')
     await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    giveUp()
     const card = screen.getByRole('region', { name: 'Word card' })
     expect(within(card).getByRole('region', { name: 'Related words' })).toBeInTheDocument()
     narrow.unmount()
@@ -578,6 +709,8 @@ describe('accessibility and layout structure', () => {
     mockMatch(true)
     renderApp('/w/lacuna')
     await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    expect(screen.queryByRole('region', { name: 'Related words' })).not.toBeInTheDocument()
+    giveUp()
     const wideCard = screen.getByRole('region', { name: 'Word card' })
     expect(within(wideCard).queryByRole('region', { name: 'Related words' })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Related words' })).toBeInTheDocument()
@@ -592,7 +725,7 @@ describe('navigation from exact and today cards', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next word' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'sedulous' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Random' })).toHaveAttribute('aria-current', 'page')
-    expect(storedSave().total).toBe(45)
+    expect(storedSave().total).toBe(0)
     expect(storedSave().words.sedulous).toMatchObject({ count: 1, actions: { view: 1 } })
     expect(storedSave().words.lacuna).toBeUndefined()
     const urls = fetchMock.mock.calls.map((call) => String(call[0]))

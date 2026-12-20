@@ -28,6 +28,7 @@ type Card struct {
 	BandLabel  string        `json:"bandLabel"`
 	Score      int           `json:"score"`
 	Definition string        `json:"definition"`
+	Decoys     []string      `json:"decoys"` // wrong definitions for guess mode, at most 3
 	Example    *string       `json:"example"`
 	ExampleRef *string       `json:"exampleRef,omitempty"`
 	Etymology  *string       `json:"etymology"`

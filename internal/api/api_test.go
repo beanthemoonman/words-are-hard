@@ -14,6 +14,7 @@ func TestCardJSONMatchesDesignSample(t *testing.T) {
   "slug": "lacuna", "lemma": "lacuna", "pos": "noun", "ipa": "/ləˈkjuːnə/",
   "band": 2, "bandLabel": "rare", "score": 32,
   "definition": "A gap or missing part, especially in a text or an argument.",
+  "decoys": ["To bask in the sun."],
   "example": "The diary has a lacuna covering the whole summer.",
   "etymology": "From Latin lacuna, 'hollow, pool'.",
   "related": [{"slug": "hiatus", "kind": "synonym"}, {"slug": "gap", "kind": "broader"}],
@@ -46,6 +47,7 @@ func TestCardJSONMatchesDesignSample(t *testing.T) {
 		"slug": "lacuna", "lemma": "lacuna", "pos": "noun", "ipa": "/ləˈkjuːnə/",
 		"band": float64(2), "bandLabel": "rare", "score": float64(32),
 		"definition": "A gap or missing part, especially in a text or an argument.",
+		"decoys":     []any{"To bask in the sun."},
 		"example":    "The diary has a lacuna covering the whole summer.",
 		"etymology":  "From Latin lacuna, 'hollow, pool'.",
 		"related": []any{

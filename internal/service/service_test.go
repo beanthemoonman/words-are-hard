@@ -29,10 +29,11 @@ func newQueries(t *testing.T) *store.Queries {
 func TestRandomUsesSeededRNGAndBandCount(t *testing.T) {
 	q := newQueries(t)
 	ctx := context.Background()
-	s := service.New(q, service.WithRNG(rand.New(rand.NewPCG(7, 7))))
-
-	sim := rand.New(rand.NewPCG(7, 7))
 	for i := 0; i < 12; i++ {
+		// The word is the first draw; decoys use the ones after it.
+		seed := uint64(i)
+		s := service.New(q, service.WithRNG(rand.New(rand.NewPCG(seed, 7))))
+		sim := rand.New(rand.NewPCG(seed, 7))
 		seq := int64(1 + sim.IntN(6))
 		want, err := q.RandomCard(ctx, store.RandomCardParams{Band: 2, BandSeq: seq})
 		if err != nil {
@@ -274,4 +275,68 @@ func expectedTodaySlug(t *testing.T, q *store.Queries, date string) string {
 		t.Fatal(err)
 	}
 	return row.Slug
+}
+
+func TestDecoys(t *testing.T) {
+	q := newQueries(t)
+	s := service.New(q)
+	ctx := context.Background()
+	definition := func(slug string) string {
+		t.Helper()
+		row, err := q.CardBySlug(ctx, slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row.Definition
+	}
+
+	// Draws are random, so repeat enough to catch a missing exclusion.
+	for i := 0; i < 50; i++ {
+		// Five other rare words are adjectives; one of them is related.
+		card, err := s.Word(ctx, "obstreperous")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(card.Decoys) != 3 {
+			t.Fatalf("decoys = %q, want 3", card.Decoys)
+		}
+		seen := map[string]bool{card.Definition: true, definition("recalcitrant"): true}
+		for _, d := range card.Decoys {
+			if seen[d] {
+				t.Fatalf("decoy %q is the answer, a related word or a duplicate", d)
+			}
+			seen[d] = true
+		}
+		if seen[definition("lacuna")] {
+			t.Fatal("picked a noun although three adjectives were available")
+		}
+
+		// lacuna is the only rare noun, so other parts of speech fill in.
+		if card, err = s.Word(ctx, "lacuna"); err != nil {
+			t.Fatal(err)
+		} else if len(card.Decoys) != 3 {
+			t.Fatalf("lacuna decoys = %q, want 3", card.Decoys)
+		}
+	}
+
+	// Two obscure nouns and three verbs: the one other noun always comes first.
+	card, err := s.Word(ctx, "susurrus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(card.Decoys) != 3 || card.Decoys[0] != definition("velleity") {
+		t.Errorf("susurrus decoys = %q, want velleity first", card.Decoys)
+	}
+}
+
+func TestDecoysBandTooSmall(t *testing.T) {
+	s := service.New(newQueries(t))
+	// Every other uncommon word is related to quotidian.
+	card, err := s.Word(context.Background(), "quotidian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card.Decoys == nil || len(card.Decoys) != 0 {
+		t.Errorf("decoys = %#v, want an empty list", card.Decoys)
+	}
 }

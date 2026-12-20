@@ -20,6 +20,7 @@ export function AppRoutes() {
             <Route path="/" element={<CardPage session={session} />} />
             <Route path="/w/:slug" element={<CardPage session={session} />} />
             <Route path="/today" element={<CardPage session={session} />} />
+            <Route path="/revisit" element={<CardPage session={session} />} />
             <Route path="/history" element={<HistoryPage session={session} />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

@@ -20,15 +20,6 @@ async function storedSave(page: Page): Promise<Save | null> {
   return raw ? (JSON.parse(raw) as Save) : null
 }
 
-async function cardScore(page: Page): Promise<number> {
-  const badge = page.locator('.badge').first()
-  await expect(badge).toBeVisible()
-  const text = (await badge.textContent()) ?? ''
-  const match = text.match(/(\d+) pts/)
-  if (!match) throw new Error(`no score in badge: ${text}`)
-  return Number(match[1])
-}
-
 test('full card flow: open, next, reveal, related, share, reopen, history score', async ({ page, context }) => {
   await page.goto('/')
   const heading = page.getByRole('heading', { level: 1 })
@@ -41,27 +32,26 @@ test('full card flow: open, next, reveal, related, share, reopen, history score'
   await page.getByRole('button', { name: 'Next word' }).click()
   await expect(heading).not.toHaveText(first)
   const nextSlug = (await heading.textContent()) ?? ''
-  const nextScore = await cardScore(page)
   const afterNext = await storedSave(page)
   expect(afterNext).not.toBeNull()
-  expect(afterNext?.total).toBe(nextScore)
-  expect(afterNext?.words[nextSlug]).toMatchObject({ score: nextScore, band: 2, count: 1, actions: { view: 1 } })
+  expect(afterNext?.total).toBe(0)
+  expect(afterNext?.words[nextSlug]).toMatchObject({ score: 0, band: 2, count: 1, actions: { view: 1 } })
   expect(afterNext?.words[first]).toBeUndefined()
-  await expect(page.getByRole('button', { name: 'Your score and history' })).toContainText(`${nextScore} pts`)
+  await expect(page.getByRole('button', { name: 'Your score and history' })).toContainText('0 pts')
 
   await page.goto('/w/quotidian')
   await expect(heading).toHaveText('quotidian')
-  expect((await storedSave(page))?.total).toBe(nextScore)
+  expect((await storedSave(page))?.total).toBe(0)
   const cardRegion = page.getByRole('region', { name: 'Word card' })
 
-  await page.getByRole('button', { name: /Guess mode/ }).click()
+  // Every other word in its band is related, so there are no choices to offer.
   await expect(cardRegion.getByText('Definition hidden. Make your guess, then tap Reveal.')).toBeVisible()
   await expect(cardRegion.getByText('Ordinary; part of everyday life.')).toHaveCount(0)
   await page.getByRole('button', { name: 'Reveal' }).click()
   await expect(cardRegion.getByText('Ordinary; part of everyday life.')).toBeVisible()
   const afterReveal = await storedSave(page)
-  expect(afterReveal?.total).toBe(nextScore + 22)
-  expect(afterReveal?.words.quotidian).toMatchObject({ score: 22, band: 1, count: 1, actions: { reveal: 1 } })
+  expect(afterReveal?.total).toBe(0)
+  expect(afterReveal?.words.quotidian).toMatchObject({ score: 0, band: 1, count: 1, actions: { reveal: 1 } })
 
   const related = page.getByRole('region', { name: 'Related words' })
   await expect(related.getByRole('button')).toHaveCount(8)
@@ -69,15 +59,17 @@ test('full card flow: open, next, reveal, related, share, reopen, history score'
   await expect(page).toHaveURL(/\/w\/gap$/)
   await expect(heading).toHaveText('gap')
   const afterRelated = await storedSave(page)
-  expect(afterRelated?.total).toBe(nextScore + 22)
+  expect(afterRelated?.total).toBe(0)
   expect(afterRelated?.words.quotidian).toMatchObject({ count: 2, actions: { reveal: 1, related: 1 } })
   expect(afterRelated?.words.gap).toBeUndefined()
 
+  await page.getByRole('button', { name: 'An opening or unfilled space between things.' }).click()
+  await expect(cardRegion.getByText('Correct! +16 pts')).toBeVisible()
   await page.getByRole('button', { name: 'Copy share link' }).click()
   await expect(page.locator('.share-status')).toHaveText('Link copied')
   const afterShare = await storedSave(page)
-  expect(afterShare?.total).toBe(nextScore + 22 + 16)
-  expect(afterShare?.words.gap).toMatchObject({ score: 16, band: 1, count: 1, actions: { share: 1 } })
+  expect(afterShare?.total).toBe(16)
+  expect(afterShare?.words.gap).toMatchObject({ score: 16, band: 1, count: 2, actions: { correct: 1, share: 1 } })
 
   const sharedUrl = await page.evaluate(() => navigator.clipboard.readText())
   expect(sharedUrl).toBe(`${new URL(page.url()).origin}/w/gap`)
@@ -86,20 +78,20 @@ test('full card flow: open, next, reveal, related, share, reopen, history score'
   await reopened.goto(sharedUrl)
   await expect(reopened.getByRole('heading', { level: 1 })).toHaveText('gap')
   await expect(reopened.getByText('An opening or unfilled space between things.')).toBeVisible()
-  expect((await storedSave(reopened))?.total).toBe(nextScore + 22 + 16)
+  expect((await storedSave(reopened))?.total).toBe(16)
 
   await reopened.getByRole('link', { name: 'History' }).click()
   await expect(reopened.getByRole('heading', { level: 1, name: 'Your words' })).toBeVisible()
   const stats = reopened.locator('.stats')
-  await expect(stats).toContainText(`Score${nextScore + 22 + 16}`)
+  await expect(stats).toContainText('Score16')
   await expect(stats).toContainText('Words3')
-  await expect(stats).toContainText('Interactions4')
+  await expect(stats).toContainText('Interactions5')
   const rows = reopened.getByRole('listitem')
   await expect(rows).toHaveCount(3)
   await expect(rows.filter({ hasText: 'gap' })).toContainText('+16')
   await expect(rows.filter({ hasText: 'quotidian' })).toContainText('2×')
-  await expect(rows.filter({ hasText: 'quotidian' })).toContainText('+22')
-  await expect(rows.filter({ hasText: nextSlug })).toContainText(`+${nextScore}`)
+  await expect(rows.filter({ hasText: 'quotidian' })).toContainText('+0')
+  await expect(rows.filter({ hasText: nextSlug })).toContainText('+0')
 })
 
 test('rarity change loads the chosen band, stores wah:band, and survives reload', async ({ page }) => {
@@ -109,22 +101,22 @@ test('rarity change loads the chosen band, stores wah:band, and survives reload'
 
   const responsePromise = page.waitForResponse((res) => res.url().includes('/api/random?band=3') && res.status() === 200)
   await page.getByRole('button', { name: 'Obscure' }).click()
-  const card = (await (await responsePromise).json()) as { slug: string; lemma: string; score: number; band: number }
+  const card = (await (await responsePromise).json()) as { slug: string; lemma: string; band: number }
   await expect(page).toHaveURL(/\/$/)
   await expect(heading).toHaveText(card.lemma)
   await expect(page.getByRole('button', { name: 'Obscure' })).toHaveAttribute('aria-pressed', 'true')
   expect(await page.evaluate(() => window.localStorage.getItem('wah:band'))).toBe('3')
 
   const save = await storedSave(page)
-  expect(save?.total).toBe(card.score)
-  expect(save?.words[card.slug]).toMatchObject({ score: card.score, band: 3, count: 1, actions: { view: 1 } })
+  expect(save?.total).toBe(0)
+  expect(save?.words[card.slug]).toMatchObject({ score: 0, band: 3, count: 1, actions: { view: 1 } })
   expect(card.band).toBe(3)
-  await expect(page.getByRole('button', { name: 'Your score and history' })).toContainText(`${card.score} pts`)
+  await expect(page.getByRole('button', { name: 'Your score and history' })).toContainText('0 pts')
 
   await page.reload()
   await expect(page.getByRole('button', { name: 'Obscure' })).toHaveAttribute('aria-pressed', 'true')
   await expect(heading).toHaveText(card.lemma)
-  expect((await storedSave(page))?.total).toBe(card.score)
+  expect((await storedSave(page))?.total).toBe(0)
 })
 
 test('Back returns to the word you left, with guess mode kept', async ({ page }) => {
@@ -132,10 +124,12 @@ test('Back returns to the word you left, with guess mode kept', async ({ page })
   const heading = page.getByRole('heading', { level: 1 })
   // Only some fixture words have related links, so step to one of them.
   const related = page.getByRole('region', { name: 'Related words' }).getByRole('button')
+  await page.getByRole('button', { name: /Guess mode/ }).click()
   await expect(async () => {
     if ((await related.count()) === 0) await page.keyboard.press('n')
     await expect(related.first()).toBeVisible({ timeout: 500 })
   }).toPass()
+  // Back on, so the rest checks that the setting is kept.
   await page.getByRole('button', { name: /Guess mode/ }).click()
   const word = (await heading.textContent()) ?? ''
 
@@ -196,14 +190,18 @@ test('today is the deterministic rare word from /api/today', async ({ page, requ
   await page.goto('/today')
   const heading = page.getByRole('heading', { level: 1 })
   await expect(heading).toHaveText(today.lemma)
-  await expect(page.getByRole('region', { name: 'Word card' }).getByText(today.definition)).toBeVisible()
   expect(await storedSave(page)).toBeNull()
+  await page.getByRole('button', { name: 'Reveal' }).click()
+  await expect(page.getByRole('region', { name: 'Word card' }).getByText(today.definition)).toBeVisible()
 
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   const panel = page.getByRole('region', { name: "Today's word" })
   await expect(panel).toBeVisible()
   await expect(panel).toContainText(today.lemma)
+  // The panel would give the answer away while guess mode is on.
+  await expect(panel).not.toContainText(today.definition)
+  await page.getByRole('button', { name: /Guess mode/ }).click()
   await expect(panel).toContainText(today.definition)
   await panel.getByRole('link', { name: "Open today's word" }).click()
   await expect(page).toHaveURL(/\/today$/)
@@ -288,37 +286,36 @@ test('keyboard shortcuts reveal, change rarity, next word and open history', asy
   const heading = page.getByRole('heading', { level: 1 })
   await expect(heading).toHaveText('lacuna')
 
-  await page.getByRole('button', { name: /Guess mode/ }).click()
   const cardRegion = page.getByRole('region', { name: 'Word card' })
-  await expect(cardRegion.getByText('Definition hidden. Make your guess, then tap Reveal.')).toBeVisible()
+  const choices = page.getByRole('group', { name: 'Choose the definition' }).getByRole('button')
+  await expect(choices).toHaveCount(4)
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await page.keyboard.press('Space')
+  await expect(choices).toHaveCount(0)
   await expect(cardRegion.getByText('A gap or missing part, especially in a text or an argument.')).toBeVisible()
-  expect((await storedSave(page))?.total).toBe(32)
+  expect((await storedSave(page))?.total).toBe(0)
 
   await page.keyboard.press('3')
   await expect(page).toHaveURL(/\/$/)
   await expect(page.getByRole('button', { name: 'Obscure' })).toHaveAttribute('aria-pressed', 'true')
   await expect(heading).not.toHaveText('lacuna')
   const obscureSlug = (await heading.textContent()) ?? ''
-  const obscureScore = await cardScore(page)
   expect(await page.evaluate(() => window.localStorage.getItem('wah:band'))).toBe('3')
   const afterBand = await storedSave(page)
-  expect(afterBand?.total).toBe(32 + obscureScore)
+  expect(afterBand?.total).toBe(0)
   expect(afterBand?.words[obscureSlug]).toMatchObject({ band: 3, count: 1, actions: { view: 1 } })
 
   await page.keyboard.press('n')
   await expect(heading).not.toHaveText(obscureSlug)
   const nextSlug = (await heading.textContent()) ?? ''
-  const nextScore = await cardScore(page)
   const afterNext = await storedSave(page)
-  expect(afterNext?.total).toBe(32 + obscureScore + nextScore)
+  expect(afterNext?.total).toBe(0)
   expect(afterNext?.words[nextSlug]).toMatchObject({ band: 3, count: 1, actions: { view: 1 } })
 
   await page.keyboard.press('h')
   await expect(page).toHaveURL(/\/history$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Your words' })).toBeVisible()
-  await expect(page.locator('.stats')).toContainText(`Score${32 + obscureScore + nextScore}`)
+  await expect(page.locator('.stats')).toContainText('Score0')
 })
 
 test('about page and footer show licenses and links', async ({ page }) => {
@@ -448,6 +445,7 @@ test.describe('responsive layout', () => {
       .poll(() => page.locator('.actions').evaluate((el) => getComputedStyle(el).position))
       .toBe('static')
 
+    await page.getByRole('button', { name: 'Reveal' }).click()
     const card = page.getByRole('region', { name: 'Word card' })
     const related = card.getByRole('region', { name: 'Related words' })
     await expect(related).toBeVisible()
@@ -503,7 +501,6 @@ test.describe('responsive layout', () => {
     await page.getByRole('button', { name: 'Next word' }).click()
     await expect(heading).not.toHaveText('lacuna')
     await expect(heading).toBeFocused()
-    await page.getByRole('button', { name: /Guess mode/ }).click()
     await page.getByRole('button', { name: 'Reveal' }).click()
     await expect(heading).toBeFocused()
   })
@@ -526,6 +523,7 @@ test.describe('responsive layout', () => {
       await page.setViewportSize(viewport)
       await page.goto('/w/lacuna')
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('lacuna')
+      await expect(page.locator('.choice')).toHaveCount(4)
       const small = await page
         .locator('button:visible, .related-item:visible, .source-link:visible, .nav-link:visible')
         .evaluateAll((elements) =>
@@ -554,7 +552,7 @@ test.describe('responsive layout', () => {
         const style = getComputedStyle(el)
         return {
           tag: el.tagName,
-          label: ((el.getAttribute('aria-label') || el.textContent || '').trim()).slice(0, 60),
+          label: ((el.getAttribute('aria-label') || el.textContent || '').trim()).slice(0, 80),
           outlineStyle: style.outlineStyle,
           outlineWidth: style.outlineWidth,
         }
@@ -576,6 +574,7 @@ test.describe('responsive layout', () => {
       'Your score and history',
       'Switch light or dark theme',
       'Guess mode',
+      'A gap or missing part, especially in a text or an argument.',
       'Source: Wiktionary',
       'Copy share link',
       'Next word',
@@ -603,12 +602,11 @@ test('corrupt and unknown-version saves are backed up and replaced on next inter
     expect(await page.evaluate(() => window.localStorage.getItem('wah:save:backup'))).toBe(raw)
     expect(await page.evaluate(() => window.localStorage.getItem('wah:save:v1'))).toBeNull()
 
-    await page.getByRole('button', { name: /Guess mode/ }).click()
-    await page.getByRole('button', { name: 'Reveal' }).click()
+    await page.getByRole('button', { name: 'A gap or missing part, especially in a text or an argument.' }).click()
     const save = await storedSave(page)
     expect(save?.v).toBe(1)
     expect(save?.total).toBe(32)
-    expect(save?.words.lacuna).toMatchObject({ count: 1, actions: { reveal: 1 } })
+    expect(save?.words.lacuna).toMatchObject({ count: 1, actions: { correct: 1 } })
   }
 })
 
@@ -623,8 +621,7 @@ test('blocked storage keeps the save in memory and shows the History notice', as
   })
   await page.goto('/w/lacuna')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('lacuna')
-  await page.getByRole('button', { name: /Guess mode/ }).click()
-  await page.getByRole('button', { name: 'Reveal' }).click()
+  await page.getByRole('button', { name: 'A gap or missing part, especially in a text or an argument.' }).click()
   await expect(page.getByRole('button', { name: 'Your score and history' })).toContainText('32 pts')
   await page.getByRole('button', { name: 'Your score and history' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Your words' })).toBeVisible()
@@ -676,4 +673,59 @@ test('Next does not repeat a word until the band runs out', async ({ page }) => 
     seen.push((await heading.textContent()) ?? '')
   }
   expect(new Set(seen).size).toBe(3)
+})
+
+test('opens in guess mode: a right pick scores, a wrong one does not, and Revisit asks again', async ({ page }) => {
+  const answer = 'A gap or missing part, especially in a text or an argument.'
+  const card = page.getByRole('region', { name: 'Word card' })
+  const heading = page.getByRole('heading', { level: 1 })
+  const choices = page.getByRole('group', { name: 'Choose the definition' }).getByRole('button')
+  const pill = page.getByRole('button', { name: 'Your score and history' })
+
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: /Guess mode/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(choices).toHaveCount(4)
+
+  // Wrong: no points, the right answer is shown, and there is no second pick.
+  await page.goto('/w/lacuna')
+  await expect(card.getByText(/Origin:/)).toHaveCount(0)
+  await choices.filter({ hasNotText: answer }).first().click()
+  await expect(card.getByText(/^Not quite/)).toBeVisible()
+  await expect(card.getByText(answer)).toBeVisible()
+  await expect(card.getByText(/Origin:/)).toBeVisible()
+  await expect(choices).toHaveCount(0)
+  await expect(pill).toContainText('0 pts')
+
+  // Right, picked by keyboard.
+  await page.goto('/w/susurrus')
+  await choices.filter({ hasText: 'A soft whispering or rustling sound.' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(card.getByText('Correct! +71 pts')).toBeVisible()
+  await expect(heading).toBeFocused()
+  await expect(pill).toContainText('71 pts')
+
+  // Revisit starts with the word left alone the longest, and it can still score.
+  await page.getByRole('link', { name: 'Revisit' }).click()
+  await expect(page).toHaveURL(/\/revisit$/)
+  await expect(heading).toHaveText('lacuna')
+  await page.reload()
+  await expect(heading).toHaveText('lacuna')
+  await choices.filter({ hasText: answer }).click()
+  await expect(card.getByText('Correct! +32 pts')).toBeVisible()
+  await expect(pill).toContainText('103 pts')
+
+  await page.getByRole('button', { name: 'Next word' }).click()
+  await expect(page).toHaveURL(/\/revisit$/)
+  await expect(heading).toHaveText('susurrus')
+  await choices.filter({ hasText: 'A soft whispering or rustling sound.' }).click()
+  await expect(card.getByText('Correct! You already have the points for this word.')).toBeVisible()
+  await expect(pill).toContainText('103 pts')
+})
+
+test('Revisit with no saved words points to a random one', async ({ page }) => {
+  await page.goto('/revisit')
+  await expect(page.getByRole('heading', { level: 1, name: 'No words to revisit yet' })).toBeVisible()
+  await page.getByRole('link', { name: 'Get a random word' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('group', { name: 'Choose the definition' })).toBeVisible()
 })

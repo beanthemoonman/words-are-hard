@@ -74,8 +74,9 @@ export function AboutPage() {
 
         <h2 className="about-heading">Your history</h2>
         <p className="about-text">
-          Loading a page records nothing. Words enter your history only when you choose Next,
-          Reveal, Share, change rarity or follow a related word. You can view or clear the saved
+          Loading a page records nothing. Words enter your history only when you guess, choose Next,
+          Reveal, Share, change rarity or follow a related word. Only a correct guess earns a
+          word's points, once. Revisit asks you about the words in your history again. You can view or clear the saved
           JSON on the History page at any time.
         </p>
 

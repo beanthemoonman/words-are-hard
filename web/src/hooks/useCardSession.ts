@@ -5,14 +5,16 @@ import { useSeenWords } from './useSeenWords'
 export interface CardSession {
   seen: ReturnType<typeof useSeenWords>
   guessOn: boolean
-  /** Slug of the last word revealed in guess mode. */
-  revealed: string | null
+  /** The last word guessed or revealed. `result` is empty when it was revealed. */
+  answered: { slug: string; result: string } | null
+  /** Saved words the server no longer has, so Revisit asks for each only once. */
+  gone: Set<string>
   /** Where "Back to words" goes. */
   back: { pathname: string; slug: string } | null
 }
 
 export function useCardSession(): CardSession {
   const seen = useSeenWords()
-  const [session] = useState<CardSession>(() => ({ seen, guessOn: false, revealed: null, back: null }))
+  const [session] = useState<CardSession>(() => ({ seen, guessOn: true, answered: null, gone: new Set(), back: null }))
   return session
 }
