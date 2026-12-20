@@ -145,6 +145,10 @@ describe('Header, navigation and theme', () => {
     const footer = screen.getByRole('contentinfo')
     expect(footer).toHaveTextContent('Definitions from Wiktionary (CC BY-SA 4.0) · Related words from Open English WordNet (CC BY 4.0) · Your history stays in this browser')
     expect(footer).toHaveTextContent('Frequency ranks derived from SUBTLEX-US by New & Brysbaert / OpenLexicon (CC BY-SA 4.0)')
+    expect(within(footer).getByRole('link', { name: 'Source code on GitHub' })).toHaveAttribute(
+      'href',
+      'https://github.com/beanthemoonman/words-are-hard',
+    )
     expect(within(footer).getByRole('link', { name: 'Wiktionary' })).toHaveAttribute('href', 'https://en.wiktionary.org/')
     expect(within(footer).getByRole('link', { name: 'Open English WordNet' })).toHaveAttribute('href', 'https://en-word.net/')
     expect(within(footer).getByRole('link', { name: 'SUBTLEX-US' })).toHaveAttribute(

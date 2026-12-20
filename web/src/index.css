@@ -916,6 +916,20 @@ button:disabled {
   color: var(--accent);
 }
 
+.footer .github-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-top: 4px;
+  color: var(--mute);
+}
+
+.footer .github-link:hover {
+  color: var(--ink);
+}
+
 /* Tablet: 768px and up */
 @media (min-width: 768px) {
   body {

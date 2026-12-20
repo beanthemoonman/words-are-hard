@@ -342,6 +342,9 @@ test('about page and footer show licenses and links', async ({ page }) => {
   const footer = page.getByRole('contentinfo')
   await expect(footer).toContainText('Definitions from Wiktionary (CC BY-SA 4.0) · Related words from Open English WordNet (CC BY 4.0) · Your history stays in this browser')
   await expect(footer).toContainText('Frequency ranks derived from SUBTLEX-US by New & Brysbaert / OpenLexicon (CC BY-SA 4.0)')
+  const github = footer.getByRole('link', { name: 'Source code on GitHub' })
+  await expect(github).toBeVisible()
+  await expect(github).toHaveAttribute('href', 'https://github.com/beanthemoonman/words-are-hard')
   await expect(footer.getByRole('link', { name: 'Wiktionary' })).toHaveAttribute('href', 'https://en.wiktionary.org/')
   await expect(footer.getByRole('link', { name: 'Open English WordNet' })).toHaveAttribute('href', 'https://en-word.net/')
   await expect(footer.getByRole('link', { name: 'SUBTLEX-US' })).toHaveAttribute(

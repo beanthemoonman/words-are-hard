@@ -30,6 +30,13 @@ Vite proxies `/api` to port 8080.
 - [docs/wireframes/](docs/wireframes/): the original wireframes, unmodified
 - [DATA-LICENSES.md](DATA-LICENSES.md): data source licenses and attribution
 
+## License
+
+The code is [Beerware](LICENSE). The dictionary data has its own licenses, listed
+in [DATA-LICENSES.md](DATA-LICENSES.md).
+
+## Viewing the wireframes
+
 The wireframes load each other over HTTP, so serve the folder rather than
 opening the files directly:
 

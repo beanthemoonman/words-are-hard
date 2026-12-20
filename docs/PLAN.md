@@ -241,7 +241,7 @@ These defaults are binding for the implementation:
   word counts `related` for the card you leave; the new card counts only when
   acted on.
 - **Rate limiting:** per direct client IP for now; no forwarded header is trusted.
-- **Code license:** not decided in this project phase; no license file needed yet.
+- **Code license:** Beerware, in `LICENSE`. The data keeps its own licenses.
 
 Measured build (2026-12-20, data build `2026-12-20.f6b12850310b`):
 
@@ -272,5 +272,4 @@ Each has a suggested default, so none of them blocks phase 1 from starting.
    *Default:* as specified, so the new card counts only once you act on it.
 8. **Rate limiting behind a CDN.** Every request will appear to come from the
    proxy. *Default:* trust one configured client-IP header, set in phase 5.
-9. **Code license.** The design lists a `LICENSE` file but names no license.
-   This one is yours to choose.
+9. **Code license.** Decided: Beerware.
