@@ -1,5 +1,12 @@
 # words are hard
 
+[![CI](https://github.com/beanthemoonman/words-are-hard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/beanthemoonman/words-are-hard/actions/workflows/ci.yml)
+[![Website](https://img.shields.io/website?url=https%3A%2F%2Fwordsarehard.beanthemoonman.io%2F)](https://wordsarehard.beanthemoonman.io/)
+[![Go version](https://img.shields.io/github/go-mod/go-version/beanthemoonman/words-are-hard)](go.mod)
+[![License: Beerware](https://img.shields.io/badge/license-Beerware-yellow)](LICENSE)
+
+**Try it: <https://wordsarehard.beanthemoonman.io/>**
+
 A free vocabulary web app for fluent English speakers. It shows random uncommon
 words, needs no login, and keeps your history and score in your own browser.
 
