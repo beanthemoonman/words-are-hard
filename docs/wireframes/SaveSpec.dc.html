@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Local save and score spec</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #d9dce3;vertical-align:top;font-size:14px;line-height:1.45}
+th{font-weight:600;background:#f4f5f7}
+</style>
+</helmet>
+<div style="width: 1280px; height: 1340px; box-sizing: border-box; padding: 64px; background: #ffffff; color: #15171c; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 36px">
+  <div style="display: flex; flex-direction: column; gap: 10px">
+    <h1 style="margin: 0; font-size: 52px; line-height: 1.05; font-weight: 700; letter-spacing: -0.02em">words are hard</h1>
+    <h2 style="margin: 0; font-size: 28px; line-height: 1.15; font-weight: 600">Local save: every word you touch is counted and scored, and nothing leaves the browser</h2>
+    <p style="margin: 0; font-size: 17px; line-height: 1.5; color: #5b6170; max-width: 900px">The app still has no login and no server-side tracking. One JSON object in localStorage records each word a person has interacted with, how many times, and the word's score. The header shows the running total, and the History screen lists the words.</p>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px">
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0; font-size: 24px; font-weight: 700">Score: rarer words are worth more</h2>
+      <p style="margin: 0; font-size: 15px; line-height: 1.5; color: #5b6170">score = round(frequency rank ÷ 1,000). It is computed at build time and stored on each word in vocab.db, so the client never calculates it.</p>
+      <div style="display: flex; flex-direction: column; gap: 8px; font-size: 14px">
+        <div style="display: grid; grid-template-columns: 110px minmax(0, 1fr) 56px; gap: 10px; align-items: center"><span>apocryphal</span><span style="height: 18px; width: 23%; background: #b3bfdc; border-radius: 3px"></span><b>18</b></div>
+        <div style="display: grid; grid-template-columns: 110px minmax(0, 1fr) 56px; gap: 10px; align-items: center"><span>lacuna</span><span style="height: 18px; width: 41%; background: #7d95e8; border-radius: 3px"></span><b>32</b></div>
+        <div style="display: grid; grid-template-columns: 110px minmax(0, 1fr) 56px; gap: 10px; align-items: center"><span>sedulous</span><span style="height: 18px; width: 58%; background: #4f72ea; border-radius: 3px"></span><b>45</b></div>
+        <div style="display: grid; grid-template-columns: 110px minmax(0, 1fr) 56px; gap: 10px; align-items: center"><span>susurrus</span><span style="height: 18px; width: 91%; background: #2f5bea; border-radius: 3px"></span><b>71</b></div>
+      </div>
+      <div style="font-size: 13px; color: #5b6170">Sample ranks. Bands: Uncommon about 15–29 pts, Rare 30–59, Obscure 60+. Tune the cut-offs after the data spike measures real ranks.</div>
+      <div style="background: #eef2ff; border-radius: 10px; padding: 14px 16px; font-size: 15px; line-height: 1.5"><b>Total score</b> adds each word's score once, the first time it's touched. Repeat interactions raise that word's count but not the score, so tapping Next on the same word can't farm points.</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0; font-size: 24px; font-weight: 700">What counts as an interaction</h2>
+      <table style="border-collapse: collapse; width: 100%">
+        <thead><tr><th>Action key</th><th>Trigger</th><th>Effect</th></tr></thead>
+        <tbody>
+          <tr><td><b>view</b></td><td>Next word or a rarity change shows a new card</td><td>count +1 for the new word</td></tr>
+          <tr><td><b>reveal</b></td><td>Reveal in guess mode</td><td>count +1</td></tr>
+          <tr><td><b>related</b></td><td>Tapping a related word on the card</td><td>count +1 for the card's word</td></tr>
+          <tr><td><b>share</b></td><td>Share link copied</td><td>count +1</td></tr>
+        </tbody>
+      </table>
+      <div style="font-size: 14px; line-height: 1.5; color: #5b6170">Simply loading the page records nothing, so a card someone ignores doesn't enter the save. The first interaction with a word sets first and adds its score to the total; every interaction updates last.</div>
+    </div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 40px">
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <h2 style="margin: 0; font-size: 24px; font-weight: 700">Save format</h2>
+      <div style="font-size: 14px; color: #5b6170">localStorage key <b>wah:save:v1</b>; the theme choice stays separately in <b>wah:theme</b>.</div>
+      <pre style="margin: 0; padding: 16px; border-radius: 10px; background: #f4f5f7; border: 1px solid #d9dce3; font: 13px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap">{
+  "v": 1,
+  "total": 156,
+  "words": {
+    "apocryphal": {
+      "score": 18,
+      "band": 0,
+      "count": 3,
+      "actions": { "view": 2, "reveal": 1 },
+      "first": "2026-12-14T20:10:00Z",
+      "last": "2026-12-19T21:02:00Z"
+    },
+    "susurrus": {
+      "score": 71, "band": 2, "count": 1,
+      "actions": { "view": 1 },
+      "first": "2026-12-15T22:14:00Z",
+      "last": "2026-12-15T22:14:00Z"
+    }
+  }
+}</pre>
+      <div style="font-size: 13px; color: #5b6170">Sample data. Keyed by slug, so a lookup or update is a single property access.</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 12px; font-size: 15px; line-height: 1.5">
+      <h2 style="margin: 0; font-size: 24px; font-weight: 700">Rules for the client</h2>
+      <div><b>Size.</b> About 150 bytes per word, so 1,000 words is about 150 KB. Most browsers allow around 5 MB per site.</div>
+      <div><b>Storage unavailable.</b> Wrap every read and write in try/catch. If storage is blocked, full or in a strict private mode, keep the save in memory and show "Not saving in this browser" on History.</div>
+      <div><b>Bad or unknown data.</b> If the JSON won't parse or v isn't 1, copy the raw string to wah:save:backup, then start a fresh save. Never throw on load.</div>
+      <div><b>Versioning.</b> A future shape bumps v and runs a migration on load before the first write.</div>
+      <div><b>Several tabs.</b> Listen for the storage event and reload the save, so two open tabs don't overwrite each other's counts.</div>
+      <div><b>Clearing.</b> Clear history asks for a second tap, then removes the key. Clearing site data in the browser also erases it, which is why History says the save lives in this browser only.</div>
+      <div><b>Server.</b> Unchanged: it never receives the save. Share links still contain only the slug.</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1340}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

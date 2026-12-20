@@ -1,0 +1,31 @@
+/* Theme tokens from docs/wireframes/Main.dc.html */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0f1115);
+  --surface: light-dark(#f4f5f7, #181b22);
+  --ink: light-dark(#15171c, #eceef3);
+  --muted: light-dark(#5b6170, #a2a8b6);
+  --line: light-dark(#d9dce3, #2c313c);
+  --accent: light-dark(#2f5bea, #7d9bff);
+}
+/* The header toggle will set data-theme to override the system setting. */
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 Inter, system-ui, sans-serif;
+}
+header {
+  display: flex;
+  align-items: center;
+  height: 56px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 17px;
+  font-weight: 700;
+}
+main { padding: 16px; color: var(--muted); }

@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>words are hard: word screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: {{s.w}}px; height: {{s.h}}px; box-sizing: border-box; background: {{t.bg}}; color: {{t.ink}}; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+  <header style="flex: none; height: {{s.headerH}}px; box-sizing: border-box; padding: 0 {{s.pad}}px; border-bottom: 1px solid {{t.line}}; display: flex; align-items: center; justify-content: center">
+    <div style="width: 100%; max-width: {{s.headerMax}}px; display: flex; align-items: center; justify-content: space-between; gap: 12px">
+      <div style="font-weight: 700; font-size: {{s.logo}}px; letter-spacing: -0.01em; white-space: nowrap">words are hard</div>
+      <sc-if value="{{showNav}}" hint-placeholder-val="{{ true }}">
+        <nav aria-label="Main" style="display: flex; gap: 4px; font-size: 15px; font-weight: 500">
+          <sc-for list="{{navItems}}" as="n" hint-placeholder-count="4">
+            <a href="#" onClick="{{n.go}}" style="color: {{n.color}}; text-decoration: none; padding: 12px 14px; border-bottom: 2px solid {{n.bar}}">{{n.label}}</a>
+          </sc-for>
+        </nav>
+      </sc-if>
+      <div style="display: flex; gap: 6px; align-items: center">
+        <button onClick="{{goHistory}}" aria-label="Your score and history" style="min-height: 44px; padding: 0 12px; border-radius: 22px; border: 1px solid {{t.line}}; background: {{t.surface}}; color: {{t.ink}}; font-family: Inter, sans-serif; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.5 7L12 17.6 5.7 21l1.5-7L2 9.3l7-.8z"></path></svg>{{pillText}}
+        </button>
+        <button onClick="{{toggleTheme}}" aria-label="Switch light or dark theme" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid {{t.line}}; background: {{t.surface}}; color: {{t.ink}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+          <sc-if value="{{isDark}}" hint-placeholder-val="{{ false }}">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+          </sc-if>
+          <sc-if value="{{isLight}}" hint-placeholder-val="{{ true }}">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
+          </sc-if>
+        </button>
+        <sc-if value="{{isMobile}}" hint-placeholder-val="{{ true }}">
+          <button aria-label="Open menu" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid {{t.line}}; background: {{t.surface}}; color: {{t.ink}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+          </button>
+        </sc-if>
+      </div>
+    </div>
+  </header>
+
+  <main style="flex: 1; min-height: 0; box-sizing: border-box; padding: {{s.padTop}}px {{s.pad}}px {{s.pad}}px; display: flex; justify-content: center; overflow: hidden">
+    <div style="width: 100%; max-width: {{s.maxW}}px; display: flex; flex-direction: column; gap: {{s.gap}}px; min-height: 0">
+
+      <sc-if value="{{isCard}}" hint-placeholder-val="{{ true }}">
+        <div role="group" aria-label="Rarity" style="display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: {{t.surface}}; border: 1px solid {{t.line}}; align-self: {{s.segAlign}}; width: {{s.segW}}; box-sizing: border-box">
+          <sc-for list="{{bands}}" as="b" hint-placeholder-count="3">
+            <button onClick="{{b.pick}}" aria-pressed="{{b.on}}" style="flex: 1; min-height: 44px; padding: 0 18px; border: 0; border-radius: 9px; font-family: Inter, sans-serif; font-size: 15px; font-weight: 600; background: {{b.bg}}; color: {{b.fg}}; cursor: pointer">{{b.label}}</button>
+          </sc-for>
+        </div>
+
+        <div style="display: grid; grid-template-columns: {{s.cols}}; gap: {{s.gap}}px; align-items: start">
+
+          <section aria-label="Word card" style="background: {{t.card}}; border: 1px solid {{t.line}}; border-radius: 16px; padding: {{s.cardPad}}px; display: flex; flex-direction: column; gap: 14px; min-width: 0">
+
+            <sc-if value="{{loading}}" hint-placeholder-val="{{ false }}">
+              <div aria-label="Loading a word" style="display: flex; flex-direction: column; gap: 14px">
+                <div style="width: 90px; height: 24px; border-radius: 12px; background: {{t.skel}}"></div>
+                <div style="width: 60%; height: {{s.word}}px; border-radius: 8px; background: {{t.skel}}"></div>
+                <div style="width: 40%; height: 16px; border-radius: 6px; background: {{t.skel}}"></div>
+                <div style="width: 100%; height: 16px; border-radius: 6px; background: {{t.skel}}"></div>
+                <div style="width: 85%; height: 16px; border-radius: 6px; background: {{t.skel}}"></div>
+                <div style="width: 70%; height: 16px; border-radius: 6px; background: {{t.skel}}"></div>
+                <div style="display: flex; gap: 8px"><div style="width: 80px; height: 36px; border-radius: 18px; background: {{t.skel}}"></div><div style="width: 96px; height: 36px; border-radius: 18px; background: {{t.skel}}"></div><div style="width: 72px; height: 36px; border-radius: 18px; background: {{t.skel}}"></div></div>
+                <div style="font-size: 14px; color: {{t.mute}}">Finding a word…</div>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{error}}" hint-placeholder-val="{{ false }}">
+              <div role="alert" style="display: flex; flex-direction: column; gap: 12px; align-items: flex-start; padding: 24px 0">
+                <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 7v6M12 17h.01"></path></svg>
+                <div style="font-size: 22px; font-weight: 700">Couldn't load a word</div>
+                <div style="font-size: {{s.body}}px; line-height: 1.5; color: {{t.mute}}">Check your connection, then try again. Your saved words are still on this device.</div>
+                <button onClick="{{retry}}" style="min-height: 44px; padding: 0 20px; border-radius: 10px; border: 0; background: {{t.accent}}; color: {{t.accentInk}}; font-family: Inter, sans-serif; font-size: 15px; font-weight: 600; cursor: pointer">Try again</button>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{ready}}" hint-placeholder-val="{{ true }}">
+              <div style="display: flex; flex-direction: column; gap: 14px">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+                  <div style="display: flex; gap: 6px; flex-wrap: wrap">
+                    <span style="font-size: 13px; font-weight: 600; padding: 4px 12px; border-radius: 999px; background: {{t.surface}}; border: 1px solid {{t.line}}; color: {{t.mute}}">{{bandLabel}} · {{w.score}} pts</span>
+                    <span style="font-size: 13px; font-weight: 600; padding: 4px 12px; border-radius: 999px; background: {{seenBg}}; color: {{seenFg}}">{{seenText}}</span>
+                  </div>
+                  <button onClick="{{toggleGuess}}" aria-pressed="{{guessOn}}" style="min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 4px; border: 0; background: transparent; color: {{t.ink}}; font-family: Inter, sans-serif; font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap">
+                    Guess mode
+                    <span aria-hidden="true" style="width: 40px; height: 24px; border-radius: 12px; background: {{sw.track}}; display: flex; align-items: center; padding: 3px; box-sizing: border-box; justify-content: {{sw.pos}}"><span style="width: 18px; height: 18px; border-radius: 9px; background: {{sw.knob}}"></span></span>
+                  </button>
+                </div>
+
+                <div>
+                  <h1 style="margin: 0; font-size: {{s.word}}px; line-height: 1.05; font-weight: 700; letter-spacing: -0.02em">{{w.w}}</h1>
+                  <div style="margin-top: 8px; font-size: 15px; color: {{t.mute}}">{{w.pos}} · {{w.ipa}}</div>
+                </div>
+
+                <sc-if value="{{hidden}}" hint-placeholder-val="{{ false }}">
+                  <div style="border: 1.5px dashed {{t.line}}; border-radius: 10px; padding: 16px; font-size: {{s.body}}px; color: {{t.mute}}">Definition hidden. Make your guess, then tap Reveal.</div>
+                </sc-if>
+                <sc-if value="{{shown}}" hint-placeholder-val="{{ true }}">
+                  <div style="font-size: {{s.def}}px; line-height: 1.5">{{w.def}}</div>
+                </sc-if>
+
+                <div style="font-size: {{s.body}}px; line-height: 1.5; font-style: italic; color: {{t.mute}}">“{{w.ex}}”</div>
+                <div style="font-size: 14px; color: {{t.mute}}">Origin: {{w.et}}</div>
+
+                <sc-if value="{{relInCard}}" hint-placeholder-val="{{ true }}">
+                  <div style="display: flex; flex-direction: column; gap: 8px">
+                    <div style="font-size: 13px; font-weight: 600; color: {{t.mute}}">Related</div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                      <sc-for list="{{rel}}" as="r" hint-placeholder-count="3">
+                        <button onClick="{{r.tap}}" style="min-height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid {{t.line}}; background: {{t.surface}}; color: {{t.ink}}; font-family: Inter, sans-serif; font-size: 15px; cursor: pointer">{{r.w}}</button>
+                      </sc-for>
+                    </div>
+                  </div>
+                </sc-if>
+
+                <a href="#" style="font-size: 14px; color: {{t.accent}}">Source: Wiktionary</a>
+
+                <sc-if value="{{inlineActions}}" hint-placeholder-val="{{ false }}">
+                  <div style="display: flex; align-items: center; gap: 10px; padding-top: 16px; border-top: 1px solid {{t.line}}">
+                    <button onClick="{{share}}" aria-label="Copy share link" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid {{t.line}}; background: transparent; color: {{t.ink}}; font-family: Inter, sans-serif; font-size: 15px; font-weight: 500; display: flex; align-items: center; gap: 8px; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"></path></svg>Share</button>
+                    <div style="flex: 1"></div>
+                    <button onClick="{{reveal}}" disabled="{{revealOff}}" style="min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid {{t.line}}; background: {{t.surface}}; color: {{t.ink}}; font-family: Inter, sans-serif; font-size: 15px; font-weight: 600; opacity: {{revealOpacity}}; cursor: pointer">Reveal</button>
+                    <button onClick="{{next}}" style="min-height: 44px; padding: 0 22px; border-radius: 10px; border: 0; background: {{t.accent}}; color: {{t.accentInk}}; font-family: Inter, sans-serif; font-size: 15px; font-weight: 600; cursor: pointer">Next word</button>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-if>
+          </section>
+
+          <sc-if value="{{isWide}}" hint-placeholder-val="{{ false }}">
+            <aside aria-label="More" style="display: flex; flex-direction: column; gap: 16px; min-width: 0">
+              <div style="background: {{t.surface}}; border: 1px solid {{t.line}}; border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 6px">
+                <div style="font-size: 13px; font-weight: 600; color: {{t.mute}}">Today's word</div>
+                <div style="font-size: 22px; font-weight: 700">quotidian</div>
+                <div style="font-size: 15px; line-height: 1.45; color: {{t.mute}}">Ordinary; part of everyday life.</div>
+                <a href="#" style="font-size: 14px; color: {{t.accent}}; padding: 10px 0 0">Open today's word</a>
+              </div>
+              <div style="background: {{t.surface}}; border: 1px solid {{t.line}}; border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 4px">
+                <div style="font-size: 13px; font-weight: 600; color: {{t.mute}}; padding-bottom: 4px">Related</div>
+                <sc-for list="{{rel}}" as="r" hint-placeholder-count="3">
+                  <a href="#" onClick="{{r.tap}}" style="min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: {{t.ink}}; text-decoration: none; border-top: 1px solid {{t.line}}; font-size: 15px"><span>{{r.w}}</span><span style="font-size: 13px; color: {{t.mute}}">{{r.kind}}</span></a>
+                </sc-for>
+              </div>
+              <div style="background: {{t.surface}}; border: 1px solid {{t.line}}; border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 10px; font-size: 14px">
+                <div style="font-size: 13px; font-weight: 600; color: {{t.mute}}">Keyboard</div>
+                <div style="display: flex; justify-content: space-between"><span>Next word</span><span style="padding: 2px 8px; border-radius: 6px; border: 1px solid {{t.line}}; background: {{t.card}}">N</span></div>
+                <div style="display: flex; justify-content: space-between"><span>Reveal</span><span style="padding: 2px 8px; border-radius: 6px; border: 1px solid {{t.line}}; background: {{t.card}}">Space</span></div>
+                <div style="display: flex; justify-content: space-between"><span>Rarity</span><span style="padding: 2px 8px; border-radius: 6px; border: 1px solid {{t.line}}; background: {{t.card}}">1 · 2 · 3</span></div>
+                <div style="display: flex; justify-content: space-between"><span>History</span><span style="padding: 2px 8px; border-radius: 6px; border: 1px solid {{t.line}}; background: {{t.card}}">H</span></div>
+              </div>
+            </aside>
+          </sc-if>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{isHistory}}" hint-placeholder-val="{{ false }}">
+        <section aria-label="Your words" style="background: {{t.card}}; border: 1px solid {{t.line}}; border-radius: 16px; padding: {{s.cardPad}}px; display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow: auto">
+          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap">
+            <h1 style="margin: 0; font-size: {{s.histTitle}}px; line-height: 1.1; font-weight: 700">Your words</h1>
+            <span style="font-size: 13px; color: {{t.mute}}">Saved in this browser only · no account</span>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+            <div style="background: {{t.surface}}; border-radius: 12px; padding: 12px 14px"><div style="font-size: 13px; color: {{t.mute}}">Words</div><div style="font-size: 26px; font-weight: 700">{{nWords}}</div></div>
+            <div style="background: {{t.surface}}; border-radius: 12px; padding: 12px 14px"><div style="font-size: 13px; color: {{t.mute}}">Interactions</div><div style="font-size: 26px; font-weight: 700">{{nInteractions}}</div></div>
+            <div style="background: {{t.accent}}; color: {{t.accentInk}}; border-radius: 12px; padding: 12px 14px"><div style="font-size: 13px">Score</div><div style="font-size: 26px; font-weight: 700">{{total}}</div></div>
+          </div>
+
+          <sc-if value="{{noRows}}" hint-placeholder-val="{{ false }}">
+            <div style="border: 1.5px dashed {{t.line}}; border-radius: 10px; padding: 20px; font-size: {{s.body}}px; color: {{t.mute}}">No words yet. Every word you open, reveal, share or explore adds to this list.</div>
+          </sc-if>
+
+          <div role="list" style="display: flex; flex-direction: column">
+            <sc-for list="{{rows}}" as="row" hint-placeholder-count="4">
+              <div role="listitem" style="display: flex; align-items: center; gap: 12px; min-height: 56px; border-top: 1px solid {{t.line}}">
+                <div style="flex: 1; min-width: 0">
+                  <div style="font-size: 17px; font-weight: 600">{{row.word}}</div>
+                  <div style="font-size: 13px; color: {{t.mute}}">{{row.band}} · last {{row.last}} · {{row.detail}}</div>
+                </div>
+                <div style="font-size: 14px; color: {{t.mute}}; white-space: nowrap">{{row.count}}×</div>
+                <div style="font-size: 14px; font-weight: 600; white-space: nowrap; min-width: 52px; text-align: right">+{{row.score}}</div>
+              </div>
+            </sc-for>
+          </div>
+
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; padding-top: 4px">
+            <button onClick="{{toggleJson}}" aria-expanded="{{showJson}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid {{t.line}}; background: {{t.surface}}; color: {{t.ink}}; font-family: Inter, sans-serif; font-size: 15px; font-weight: 500; cursor: pointer">{{jsonLabel}}</button>
+            <button onClick="{{clear}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid {{t.danger}}; background: transparent; color: {{t.danger}}; font-family: Inter, sans-serif; font-size: 15px; font-weight: 600; cursor: pointer">{{clearLabel}}</button>
+          </div>
+          <sc-if value="{{showJson}}" hint-placeholder-val="{{ false }}">
+            <pre style="margin: 0; padding: 14px; border-radius: 10px; background: {{t.surface}}; border: 1px solid {{t.line}}; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere">{{json}}</pre>
+          </sc-if>
+        </section>
+      </sc-if>
+
+      <sc-if value="{{showNav}}" hint-placeholder-val="{{ false }}">
+        <div style="font-size: 13px; color: {{t.mute}}">Definitions from Wiktionary (CC BY-SA 4.0) · Related words from Open English WordNet (CC BY 4.0) · Your history stays in this browser</div>
+      </sc-if>
+    </div>
+  </main>
+
+  <sc-if value="{{mobileCardBar}}" hint-placeholder-val="{{ true }}">
+    <div style="flex: none; display: flex; gap: 10px; padding: 12px 16px 28px; border-top: 1px solid {{t.line}}; background: {{t.bg}}">
+      <button onClick="{{share}}" aria-label="Copy share link" style="width: 48px; height: 48px; border-radius: 12px; border: 1px solid {{t.line}}; background: {{t.surface}}; color: {{t.ink}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"></path></svg></button>
+      <button onClick="{{reveal}}" disabled="{{revealOff}}" style="flex: 1; height: 48px; border-radius: 12px; border: 1px solid {{t.line}}; background: {{t.surface}}; color: {{t.ink}}; font-family: Inter, sans-serif; font-size: 16px; font-weight: 600; opacity: {{revealOpacity}}; cursor: pointer">Reveal</button>
+      <button onClick="{{next}}" style="flex: 1.4; height: 48px; border-radius: 12px; border: 0; background: {{t.accent}}; color: {{t.accentInk}}; font-family: Inter, sans-serif; font-size: 16px; font-weight: 600; cursor: pointer">Next word</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{mobileHistBar}}" hint-placeholder-val="{{ false }}">
+    <div style="flex: none; display: flex; gap: 10px; padding: 12px 16px 28px; border-top: 1px solid {{t.line}}; background: {{t.bg}}">
+      <button onClick="{{goCard}}" style="flex: 1; height: 48px; border-radius: 12px; border: 0; background: {{t.accent}}; color: {{t.accentInk}}; font-family: Inter, sans-serif; font-size: 16px; font-weight: 600; cursor: pointer">Back to words</button>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"bp":{"editor":"enum","options":["mobile","tablet","laptop","desktop"],"default":"mobile"},"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"mode":{"editor":"enum","options":["ready","guess","loading","error","history","history-empty"],"default":"ready"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const mode = props.mode || 'ready';
+    let save = mode === 'history-empty' ? this.emptySave() : (this.loadSave() || this.sampleSave());
+    this.state = {
+      band: 1, idx: 0, revealed: false, guess: null, theme: null, retried: false,
+      view: mode.indexOf('history') === 0 ? 'history' : 'card',
+      save: save, showJson: false, confirmClear: false
+    };
+  }
+  key() { return 'wah:save:v1'; }
+  emptySave() { return { v: 1, total: 0, words: {} }; }
+  sampleSave() {
+    return { v: 1, total: 156, words: {
+      apocryphal: { score: 18, band: 0, count: 3, actions: { view: 2, reveal: 1 }, first: '2026-12-14T20:10:00Z', last: '2026-12-19T21:02:00Z' },
+      sedulous: { score: 45, band: 1, count: 2, actions: { view: 1, related: 1 }, first: '2026-12-17T08:31:00Z', last: '2026-12-18T12:40:00Z' },
+      quotidian: { score: 22, band: 0, count: 1, actions: { share: 1 }, first: '2026-12-16T19:05:00Z', last: '2026-12-16T19:05:00Z' },
+      susurrus: { score: 71, band: 2, count: 1, actions: { view: 1 }, first: '2026-12-15T22:14:00Z', last: '2026-12-15T22:14:00Z' }
+    } };
+  }
+  loadSave() {
+    try {
+      const raw = window.localStorage.getItem(this.key());
+      if (!raw) return null;
+      const s = JSON.parse(raw);
+      return s && s.v === 1 && s.words ? s : null;
+    } catch (e) { return null; }
+  }
+  persist(save, extra) {
+    this.setState(Object.assign({ save: save }, extra || {}));
+    try { window.localStorage.setItem(this.key(), JSON.stringify(save)); } catch (e) {}
+  }
+  record(word, action, extra) {
+    const save = JSON.parse(JSON.stringify(this.state.save));
+    const now = new Date().toISOString();
+    let e = save.words[word.w];
+    if (!e) {
+      e = save.words[word.w] = { score: word.score, band: word.band, count: 0, actions: {}, first: now, last: now };
+      save.total += word.score;
+    }
+    e.count += 1;
+    e.actions[action] = (e.actions[action] || 0) + 1;
+    e.last = now;
+    this.persist(save, extra);
+  }
+  words() {
+    if (this._words) return this._words;
+    const raw = [
+      [
+        ['apocryphal', 'adjective', '/əˈpɒkrɪfəl/', 18400, 'Widely told, but probably not true.', 'the apocryphal story that he never lost a game', 'Greek apokryphos, “hidden”', [['dubious', 'synonym'], ['spurious', 'synonym'], ['untrue', 'broader']]],
+        ['quotidian', 'adjective', '/kwɒˈtɪdiən/', 22100, 'Ordinary; part of everyday life.', 'the quotidian business of answering email', 'Latin quotidianus, “daily”', [['everyday', 'synonym'], ['mundane', 'synonym'], ['ordinary', 'broader']]]
+      ],
+      [
+        ['lacuna', 'noun', '/ləˈkjuːnə/', 31500, 'A gap or missing part, especially in a text or an argument.', 'The diary has a lacuna covering the whole summer.', 'Latin lacuna, “hollow, pool”', [['hiatus', 'synonym'], ['omission', 'synonym'], ['gap', 'broader']]],
+        ['sedulous', 'adjective', '/ˈsɛdjʊləs/', 44800, 'Showing steady, careful attention and effort.', 'a sedulous editor who checked every citation', 'Latin sedulus, “careful”', [['diligent', 'synonym'], ['assiduous', 'synonym'], ['careful', 'broader']]],
+        ['obstreperous', 'adjective', '/əbˈstrɛpərəs/', 39200, 'Noisy and difficult to control.', 'an obstreperous crowd at the back of the hall', 'Latin obstreperus, “clamorous”', [['unruly', 'synonym'], ['boisterous', 'synonym'], ['noisy', 'broader']]]
+      ],
+      [
+        ['susurrus', 'noun', '/sjuːˈsʌrəs/', 71300, 'A soft whispering or rustling sound.', 'the susurrus of wind through dry grass', 'Latin susurrus, “whisper”', [['whisper', 'synonym'], ['murmur', 'synonym'], ['sound', 'broader']]],
+        ['apricate', 'verb', '/ˈæprɪkeɪt/', 78000, 'To bask in the sun.', 'cats apricating on the warm windowsill', 'Latin apricari, “to sun oneself”', [['bask', 'synonym'], ['sunbathe', 'synonym'], ['rest', 'broader']]]
+      ]
+    ];
+    this._words = raw.map((list, band) => list.map((x) => ({
+      w: x[0], pos: x[1], ipa: x[2], rank: x[3], score: Math.round(x[3] / 1000), def: x[4], ex: x[5], et: x[6], band: band,
+      rel: x[7].map((r) => ({ w: r[0], kind: r[1] }))
+    })));
+    return this._words;
+  }
+  renderVals() {
+    const LABELS = ['Uncommon', 'Rare', 'Obscure'];
+    const THEMES = {
+      light: { bg: '#ffffff', surface: '#f4f5f7', card: '#ffffff', ink: '#15171c', mute: '#5b6170', line: '#d9dce3', accent: '#2f5bea', accentInk: '#ffffff', skel: '#e6e8ee', track: '#c4c9d4', danger: '#b42318', seen: '#e7f0ff', seenInk: '#1d3fb8', fresh: '#e6f4ea', freshInk: '#1e6b35' },
+      dark: { bg: '#0f1115', surface: '#181b22', card: '#14171d', ink: '#eceef3', mute: '#a2a8b6', line: '#2c313c', accent: '#7d9bff', accentInk: '#0f1115', skel: '#252a34', track: '#3a404c', danger: '#ff8a80', seen: '#1c2647', seenInk: '#b8c7ff', fresh: '#173323', freshInk: '#9be0b0' }
+    };
+    const SIZES = {
+      mobile: { headerMax: 358, w: 390, h: 844, pad: 16, padTop: 16, headerH: 56, gap: 16, maxW: 358, word: 36, def: 18, body: 16, logo: 17, cardPad: 20, histTitle: 26, cols: 'minmax(0, 1fr)', segAlign: 'stretch', segW: '100%' },
+      tablet: { headerMax: 704, w: 768, h: 1024, pad: 32, padTop: 40, headerH: 64, gap: 24, maxW: 600, word: 48, def: 20, body: 17, logo: 19, cardPad: 32, histTitle: 32, cols: 'minmax(0, 1fr)', segAlign: 'center', segW: 'auto' },
+      laptop: { headerMax: 960, w: 1024, h: 820, pad: 32, padTop: 32, headerH: 64, gap: 24, maxW: 960, word: 52, def: 20, body: 17, logo: 19, cardPad: 32, histTitle: 34, cols: 'minmax(0, 2fr) minmax(0, 1fr)', segAlign: 'flex-start', segW: 'auto' },
+      desktop: { headerMax: 1200, w: 1440, h: 900, pad: 48, padTop: 40, headerH: 72, gap: 32, maxW: 1200, word: 64, def: 21, body: 17, logo: 20, cardPad: 40, histTitle: 40, cols: 'minmax(0, 2fr) minmax(0, 1fr)', segAlign: 'flex-start', segW: 'auto' }
+    };
+    const bp = SIZES[this.props.bp] ? this.props.bp : 'mobile';
+    const s = SIZES[bp];
+    const themeName = this.state.theme ?? (this.props.theme === 'dark' ? 'dark' : 'light');
+    const t = THEMES[themeName];
+    const mode = this.props.mode ?? 'ready';
+    const st = this.state;
+    const W = this.words();
+    const list = W[st.band];
+    const w = list[st.idx % list.length];
+    const save = st.save;
+    const entry = save.words[w.w];
+    const guessOn = st.guess ?? (mode === 'guess');
+    const hidden = guessOn && !st.revealed;
+    const loading = mode === 'loading' && !st.retried;
+    const error = mode === 'error' && !st.retried;
+    const isMobile = bp === 'mobile';
+    const isWide = bp === 'laptop' || bp === 'desktop';
+    const isHistory = st.view === 'history';
+    const slugs = Object.keys(save.words);
+    const nInteractions = slugs.reduce((a, k) => a + save.words[k].count, 0);
+    const fmt = (iso) => { try { return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); } catch (e) { return iso.slice(0, 10); } };
+    const rows = slugs.map((k) => {
+      const e = save.words[k];
+      const detail = Object.keys(e.actions).map((a) => a + ' ' + e.actions[a]).join(', ');
+      return { word: k, band: LABELS[e.band] || '', last: fmt(e.last), lastIso: e.last, count: e.count, score: e.score, detail: detail };
+    }).sort((a, b) => (a.lastIso < b.lastIso ? 1 : -1));
+    const goCard = () => this.setState({ view: 'card', confirmClear: false });
+    const goHistory = () => this.setState({ view: 'history', confirmClear: false });
+    const nav = [['Random', !isHistory, goCard], ['Today', false, goCard], ['History', isHistory, goHistory], ['About', false, () => {}]];
+    return {
+      s, t, w,
+      isDark: themeName === 'dark', isLight: themeName === 'light',
+      isMobile, isWide, showNav: !isMobile, inlineActions: !isMobile, relInCard: !isWide,
+      isCard: !isHistory, isHistory,
+      mobileCardBar: isMobile && !isHistory, mobileHistBar: isMobile && isHistory,
+      loading, error, ready: !loading && !error,
+      hidden, shown: !hidden, guessOn,
+      bandLabel: LABELS[st.band],
+      seenText: entry ? 'Seen ' + entry.count + '×' : 'New',
+      seenBg: entry ? t.seen : t.fresh, seenFg: entry ? t.seenInk : t.freshInk,
+      pillText: !isWide ? save.total + ' pts' : save.total + ' pts · ' + slugs.length + ' words',
+      total: save.total, nWords: slugs.length, nInteractions, rows, noRows: rows.length === 0,
+      showJson: st.showJson, json: JSON.stringify(save, null, 2),
+      jsonLabel: st.showJson ? 'Hide save data' : 'View save data',
+      clearLabel: st.confirmClear ? 'Tap again to clear' : 'Clear history',
+      sw: { track: guessOn ? t.accent : t.track, knob: guessOn ? t.accentInk : '#ffffff', pos: guessOn ? 'flex-end' : 'flex-start' },
+      revealOff: !hidden, revealOpacity: hidden ? 1 : 0.45,
+      navItems: nav.map(([label, on, go]) => ({ label, go: (e) => { if (e && e.preventDefault) e.preventDefault(); go(); }, color: on ? t.ink : t.mute, bar: on ? t.accent : 'transparent' })),
+      rel: w.rel.map((r) => ({ w: r.w, kind: r.kind, tap: (e) => { if (e && e.preventDefault) e.preventDefault(); this.record(w, 'related'); } })),
+      bands: LABELS.map((label, i) => ({
+        label, on: st.band === i,
+        bg: st.band === i ? t.accent : 'transparent',
+        fg: st.band === i ? t.accentInk : t.ink,
+        pick: () => this.record(W[i][0], 'view', { band: i, idx: 0, revealed: false })
+      })),
+      next: () => { const ni = st.idx + 1; this.record(list[ni % list.length], 'view', { idx: ni, revealed: false }); },
+      reveal: () => this.record(w, 'reveal', { revealed: true }),
+      share: () => this.record(w, 'share'),
+      toggleGuess: () => this.setState({ guess: !guessOn, revealed: false }),
+      toggleTheme: () => this.setState({ theme: themeName === 'dark' ? 'light' : 'dark' }),
+      retry: () => this.setState({ retried: true }),
+      goCard, goHistory,
+      toggleJson: () => this.setState({ showJson: !st.showJson }),
+      clear: () => {
+        if (!st.confirmClear) { this.setState({ confirmClear: true }); return; }
+        this.setState({ save: this.emptySave(), confirmClear: false });
+        try { window.localStorage.removeItem(this.key()); } catch (e) {}
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop 1440, light and dark</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 2992px; height: 1000px; box-sizing: border-box; padding: 32px; background: #e4e7ee; font-family: Inter, system-ui, sans-serif; color: #15171c; display: flex; gap: 48px">
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 15px; font-weight: 600; height: 24px">Light · 1440 × 900 · 1440+ px</div>
+    <div style="width: 1440px; height: 900px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px #c4c9d4">
+      <dc-import name="Screen" bp="desktop" theme="light" mode="ready" hint-size="1440px,900px"></dc-import>
+    </div>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 15px; font-weight: 600; height: 24px">Dark · 1440 × 900 · 1440+ px</div>
+    <div style="width: 1440px; height: 900px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px #c4c9d4">
+      <dc-import name="Screen" bp="desktop" theme="dark" mode="ready" hint-size="1440px,900px"></dc-import>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2992,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
