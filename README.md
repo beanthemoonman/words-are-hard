@@ -15,7 +15,7 @@ the image at build time. There are no accounts, cookies or tracking.
 
 ## Run it
 
-Needs Go 1.27+ and Node 22+.
+Needs Go 1.27+ and Node 26+.
 
 ```sh
 make run      # build everything, serve on http://localhost:8080
