@@ -22,7 +22,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data/vocab.db
-          key: vocab-db-${{ hashFiles('data/sources.lock.json', 'internal/pipeline/**', 'internal/store/**', 'cmd/builddata/**', 'go.sum') }}
+          key: vocab-db-${{ hashFiles('data/sources.lock.json', 'internal/pipeline/**', 'internal/leak/**', 'internal/store/**', 'cmd/builddata/**', 'go.sum') }}
           restore-keys: vocab-db-
       - name: Record baseline database size
         run: |
@@ -137,7 +137,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data/vocab.db
-          key: vocab-db-${{ hashFiles('data/sources.lock.json', 'internal/pipeline/**', 'internal/store/**', 'cmd/builddata/**', 'go.sum') }}
+          key: vocab-db-${{ hashFiles('data/sources.lock.json', 'internal/pipeline/**', 'internal/leak/**', 'internal/store/**', 'cmd/builddata/**', 'go.sum') }}
       - name: Save the source downloads for CI
         if: steps.checks.outputs.changed == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -281,6 +281,18 @@ test('theme toggle persists and system dark is followed without an override', as
   await expect.poll(background).toBe('rgb(15, 17, 21)')
 })
 
+test('the choices never use the word itself', async ({ page }) => {
+  const choices = page.getByRole('group', { name: 'Choose the definition' }).getByRole('button')
+  // Another word in the same band is defined as "A pause or gap in a sequence or activity."
+  // The choices are random, so look more than once.
+  for (let i = 0; i < 8; i++) {
+    await page.goto('/w/gap')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('gap')
+    await expect(choices).toHaveCount(4)
+    await expect(choices.filter({ hasText: /gap/i })).toHaveCount(0)
+  }
+})
+
 test('keyboard shortcuts reveal, change rarity, next word and open history', async ({ page }) => {
   await page.goto('/w/lacuna')
   const heading = page.getByRole('heading', { level: 1 })

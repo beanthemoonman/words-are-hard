@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -326,6 +327,25 @@ func TestDecoys(t *testing.T) {
 	}
 	if len(card.Decoys) != 3 || card.Decoys[0] != definition("velleity") {
 		t.Errorf("susurrus decoys = %q, want velleity first", card.Decoys)
+	}
+}
+
+func TestDecoysNeverUseTheWord(t *testing.T) {
+	s := service.New(newQueries(t))
+	// hiatus is defined as "A pause or gap in a sequence or activity."
+	for i := 0; i < 50; i++ {
+		card, err := s.Word(context.Background(), "gap")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(card.Decoys) != 3 {
+			t.Fatalf("decoys = %q, want 3", card.Decoys)
+		}
+		for _, d := range card.Decoys {
+			if strings.Contains(d, "gap") {
+				t.Fatalf("decoy %q uses the word", d)
+			}
+		}
 	}
 }
 
