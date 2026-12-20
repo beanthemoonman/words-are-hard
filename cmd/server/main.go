@@ -46,10 +46,14 @@ func run(addr, dsn string) error {
 		return err
 	}
 
+	handler, err := newHandler(db, dataBuild, static.Dist())
+	if err != nil {
+		return err
+	}
 	slog.Info("listening", "addr", addr, "version", version, "dataBuild", dataBuild)
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           newHandler(db, dataBuild, static.Dist()),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       time.Minute,
@@ -57,7 +61,7 @@ func run(addr, dsn string) error {
 	return srv.ListenAndServe()
 }
 
-func newHandler(db *sql.DB, dataBuild string, dist fs.FS) http.Handler {
+func newHandler(db *sql.DB, dataBuild string, dist fs.FS) (http.Handler, error) {
 	cfg := httpapi.Config{
 		Service:   service.New(store.New(db)),
 		Dist:      dist,

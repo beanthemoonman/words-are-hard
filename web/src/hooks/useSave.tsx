@@ -4,8 +4,8 @@ import {
   clearSave,
   defaultStorage,
   emptySave,
-  isSaveState,
   loadSave,
+  parseSave,
   persistSave,
   recordInteraction,
   SAVE_KEY,
@@ -28,12 +28,20 @@ export function useSaveState(): SaveContextValue {
   const [state, setState] = useState<SaveLoad>(() => loadSave(storage))
   const saveRef = useRef(state.save)
   saveRef.current = state.save
+  const blockedRef = useRef(state.blocked)
+  blockedRef.current = state.blocked
 
   const record = useCallback(
     (card: Card, action: ActionKey) => {
-      const nextSave = recordInteraction(saveRef.current, card, action)
-      const saved = persistSave(nextSave, storage)
+      // Another tab may have saved since we last looked, and a frozen tab misses
+      // storage events, so build on what is stored. While storage is blocked the
+      // copy in memory is the newer one.
+      const stored = loadSave(storage)
+      const base = stored.blocked || blockedRef.current ? saveRef.current : stored.save
+      const nextSave = recordInteraction(base, card, action)
+      const saved = !stored.blocked && persistSave(nextSave, storage)
       saveRef.current = nextSave
+      blockedRef.current = !saved
       setState({ save: nextSave, blocked: !saved })
     },
     [storage],
@@ -47,28 +55,34 @@ export function useSaveState(): SaveContextValue {
   }, [storage])
 
   useEffect(() => {
-    function onStorage(event: StorageEvent) {
-      if (!storage) return
-      if (event.key !== null && event.key !== SAVE_KEY) return
-      if (event.key === SAVE_KEY && typeof event.newValue === 'string') {
-        try {
-          const parsed: unknown = JSON.parse(event.newValue)
-          if (isSaveState(parsed)) {
-            saveRef.current = parsed
-            setState({ save: parsed, blocked: false })
-            return
-          }
-        } catch {
-          // fall through to reload from storage
-        }
-      }
+    function reload() {
       const loaded = loadSave(storage)
       if (loaded.blocked) return
       saveRef.current = loaded.save
       setState(loaded)
     }
+    function onStorage(event: StorageEvent) {
+      if (!storage) return
+      if (event.key !== null && event.key !== SAVE_KEY) return
+      if (event.key === SAVE_KEY && typeof event.newValue === 'string') {
+        // Ignore a save we cannot read: the tab that wrote it may be newer.
+        const parsed = parseSave(event.newValue)
+        if (!parsed) return
+        saveRef.current = parsed.save
+        setState({ save: parsed.save, blocked: false })
+        return
+      }
+      reload()
+    }
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) reload()
+    }
     window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('pageshow', onPageShow)
+    }
   }, [storage])
 
   return { save: state.save, blocked: state.blocked, record, clear }

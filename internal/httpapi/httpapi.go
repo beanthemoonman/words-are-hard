@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -31,11 +32,16 @@ type server struct {
 	cfg     Config
 	mux     *http.ServeMux
 	limiter *rateLimiter
+	assets  map[string]asset
 }
 
 // New returns the handler for the API, /healthz and the SPA.
-func New(cfg Config) http.Handler {
-	s := &server{cfg: cfg, mux: http.NewServeMux()}
+func New(cfg Config) (http.Handler, error) {
+	assets, err := loadAssets(cfg.Dist)
+	if err != nil {
+		return nil, fmt.Errorf("load frontend: %w", err)
+	}
+	s := &server{cfg: cfg, mux: http.NewServeMux(), assets: assets}
 	if cfg.RateLimit != nil {
 		s.limiter = newRateLimiter(*cfg.RateLimit, cfg.Service.Now)
 	}
@@ -47,7 +53,7 @@ func New(cfg Config) http.Handler {
 	s.mux.HandleFunc("/api", s.handleAPINotFound)
 	s.mux.HandleFunc("/healthz", s.handleHealthz)
 	s.mux.HandleFunc("/", s.handleSPA)
-	return s
+	return s, nil
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -146,19 +152,6 @@ func (s *server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *server) handleSPA(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	// Client-side routes such as /w/lacuna are not files: serve the SPA shell.
-	name := strings.TrimPrefix(r.URL.Path, "/")
-	if info, err := fs.Stat(s.cfg.Dist, name); err != nil || info.IsDir() {
-		name = "index.html"
-	}
-	http.ServeFileFS(w, r, s.cfg.Dist, name)
-}
-
 func (s *server) writeServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, service.ErrNotFound):
@@ -173,11 +166,12 @@ func (s *server) writeServiceError(w http.ResponseWriter, err error) {
 	}
 }
 
+// requireGET also admits HEAD, which net/http answers as a GET without the body.
 func requireGET(w http.ResponseWriter, r *http.Request) bool {
-	if r.Method == http.MethodGet {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return true
 	}
-	w.Header().Set("Allow", http.MethodGet)
+	w.Header().Set("Allow", "GET, HEAD")
 	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	return false
 }

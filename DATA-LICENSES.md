@@ -24,7 +24,7 @@ duties below apply whenever the database or content from it is redistributed.
   lemma, part of speech, tags, and form-of/alternative/misspelling notices;
   entries whose lemma was not already lowercase were dropped and slugs are
   lowercase; one entry per lemma was selected; the first usable sense gloss, one
-  optional example, one optional IPA, optional etymology and part of speech were
+  optional example (with its citation when it is a quotation), one optional IPA, optional etymology and part of speech were
   extracted. Only words in frequency bands 1-3 (rank >= 15000) were kept. The
   shipped database stores only this subset, not the complete Wiktionary dump.
 - **Duties:** Give appropriate credit to Wiktionary contributors and kaikki.org,
@@ -38,17 +38,43 @@ duties below apply whenever the database or content from it is redistributed.
   <https://en-word.net/downloads/english-wordnet-2025.xml.gz>,
   project <https://github.com/globalwordnet/english-wordnet>. The XML `Lexicon`
   element declares `license="https://creativecommons.org/licenses/by/4.0"`.
-- **Attribution:** Open English WordNet contributors and the Global WordNet
-  Association, <https://en-word.net/>.
+- **Attribution:** The Open English WordNet team and the Global WordNet
+  Association, <https://en-word.net/>, and Princeton WordNet,
+  <https://wordnet.princeton.edu/>, from which it is derived. Its license asks
+  for both to be credited.
 - **License:** Creative Commons Attribution 4.0 International License (CC BY
   4.0), <https://creativecommons.org/licenses/by/4.0/>.
 - **Modifications:** Parsed synsets, lexical entries and synset relations;
   extracted synonyms from shared synsets and broader words from `hypernym`
   relations; kept only targets present in `words`, removed self-links and
   duplicates, and inserted the result into the `related` table.
-- **Duties:** Give appropriate credit to Open English WordNet, link to the CC BY
+- **Duties:** Give appropriate credit to Open English WordNet and Princeton
+  WordNet, keep the Princeton notice below with every copy, link to the CC BY
   4.0 license, and indicate that changes were made. No share-alike requirement
   applies to this source, but its notices must be preserved.
+
+The original WordNet license applies to the underlying data:
+
+> Permission to use, copy, modify and distribute this software and database and
+> its documentation for any purpose and without fee or royalty is hereby granted,
+> provided that you agree to comply with the following copyright notice and
+> statements, including the disclaimer, and that the same appear on ALL copies of
+> the software, database and documentation, including modifications that you make
+> for internal use or for distribution.
+>
+> WordNet 3.1 Copyright 2011 by Princeton University. All rights reserved.
+>
+> THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND PRINCETON UNIVERSITY MAKES NO
+> REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED. BY WAY OF EXAMPLE, BUT NOT
+> LIMITATION, PRINCETON UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES OF
+> MERCHANTABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF THE
+> LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT INFRINGE ANY THIRD PARTY
+> PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS.
+>
+> The name of Princeton University or Princeton may not be used in advertising or
+> publicity pertaining to distribution of the software and/or database. Title to
+> copyright in this software, database and any associated documentation shall at
+> all times remain with Princeton University and LICENSEE agrees to preserve same.
 
 ## SUBTLEX-US word frequency list
 
@@ -72,9 +98,9 @@ duties below apply whenever the database or content from it is redistributed.
   therefore treat the shipped ranks as CC BY-SA 4.0,
   <https://creativecommons.org/licenses/by-sa/4.0/>, which permits redistribution
   of derived ranks.
-- **Modifications:** Parsed the TSV `Word` and `FREQcount` columns, lowercased
-  words, ranked them by `FREQcount` descending (ties preserving file order), and
-  kept only ranks >= 15000. The original counts are not redistributed; only the
+- **Modifications:** Parsed the TSV `Word`, `FREQcount` and `FREQlow` columns,
+  lowercased words, ranked them by `FREQcount` descending (equal counts share a
+  rank), left out words used mostly as names, and kept only ranks >= 15000. The original counts are not redistributed; only the
   derived `freq_rank`, `score`, `band` and `band_seq` values are stored.
 - **Duties:** Give appropriate credit to New and Brysbaert and OpenLexicon, link
   to CC BY-SA 4.0, indicate that changes were made, and redistribute the derived

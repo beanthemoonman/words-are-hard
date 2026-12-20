@@ -3,7 +3,7 @@
 -- name: RandomCard :one
 SELECT w.slug, w.lemma, w.pos, w.ipa, w.etymology, w.freq_rank, w.score,
        w.band, w.band_seq, b.label AS band_label,
-       s.gloss AS definition, e.text AS example, m.data_build
+       s.gloss AS definition, e.text AS example, e.ref AS example_ref, m.data_build
 FROM words w
 JOIN bands b ON b.band = w.band
 JOIN senses s ON s.word_id = w.id AND s.n = 1
@@ -14,7 +14,7 @@ WHERE w.band = ? AND w.band_seq = ?;
 -- name: CardBySlug :one
 SELECT w.slug, w.lemma, w.pos, w.ipa, w.etymology, w.freq_rank, w.score,
        w.band, w.band_seq, b.label AS band_label,
-       s.gloss AS definition, e.text AS example, m.data_build
+       s.gloss AS definition, e.text AS example, e.ref AS example_ref, m.data_build
 FROM words w
 JOIN bands b ON b.band = w.band
 JOIN senses s ON s.word_id = w.id AND s.n = 1
@@ -23,12 +23,15 @@ JOIN meta m
 WHERE w.slug = ?;
 
 -- name: RelatedBySlug :many
-SELECT o.slug, o.lemma, r.kind
+-- A word linked both ways appears once, as a synonym. Synonyms come first so
+-- broader words cannot push them past the limit.
+SELECT o.slug, o.lemma, CAST(MAX(r.kind) AS TEXT) AS kind
 FROM related r
 JOIN words w ON w.id = r.word_id
 JOIN words o ON o.id = r.other_id
 WHERE w.slug = ?
-ORDER BY r.kind, o.freq_rank
+GROUP BY o.id
+ORDER BY MAX(r.kind) DESC, o.freq_rank, o.slug
 LIMIT 8;
 
 -- name: BandCount :one

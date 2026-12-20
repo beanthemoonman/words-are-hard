@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"words-are-hard/internal/store"
@@ -110,8 +109,8 @@ func Write(path, dataBuild string, res *Result) (Summary, error) {
 				return rollback(err)
 			}
 			if _, err := tx.Exec(
-				"INSERT INTO examples (sense_id, n, text) VALUES (?, 1, ?)",
-				senseID, w.Example,
+				"INSERT INTO examples (sense_id, n, text, ref) VALUES (?, 1, ?, ?)",
+				senseID, w.Example, nullableString(w.ExampleRef),
 			); err != nil {
 				return rollback(fmt.Errorf("insert example %s: %w", w.Slug, err))
 			}
@@ -225,19 +224,4 @@ func nullableString(s string) any {
 		return nil
 	}
 	return s
-}
-
-// SortedRelated returns related links in deterministic order (used by tests).
-func SortedRelated(related []Related) []Related {
-	out := append([]Related(nil), related...)
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].From != out[j].From {
-			return out[i].From < out[j].From
-		}
-		if out[i].Kind != out[j].Kind {
-			return out[i].Kind < out[j].Kind
-		}
-		return out[i].To < out[j].To
-	})
-	return out
 }

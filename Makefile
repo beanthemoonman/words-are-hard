@@ -6,19 +6,24 @@ build: web
 run: build data/vocab.db
 	./bin/server
 
-test:
+test: web/node_modules
 	go vet ./...
 	go test ./...
-	cd web && npx tsc --noEmit
-	cd web && npx vitest run
+	cd web && npx --no-install tsc --noEmit
+	cd web && npx --no-install vitest run
 
 data:
 	go run ./cmd/builddata
 
-data/vocab.db: data/sources.lock.json
+# Everything that decides the contents of vocab.db. Keep in step with the cache
+# key in .github/workflows/ci.yml and data-refresh.yml.
+DATA_INPUTS := data/sources.lock.json go.sum internal/store/schema.sql \
+	$(filter-out %_test.go,$(wildcard internal/pipeline/*.go internal/store/*.go cmd/builddata/*.go))
+
+data/vocab.db: $(DATA_INPUTS)
 	$(MAKE) data
 
-lint:
+lint: web/node_modules
 	go vet ./...
 	cd web && npm run lint
 

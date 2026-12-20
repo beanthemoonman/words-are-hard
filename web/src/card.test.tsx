@@ -1,9 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { SAVE_KEY } from './save'
+import { BACKUP_KEY, SAVE_KEY } from './save'
 import {
   gap,
   lacuna,
+  makeCard,
   makeResponse,
   mockApi,
   mockBackend,
@@ -437,6 +438,85 @@ describe('error edge cases', () => {
   })
 })
 
+describe('error messages', () => {
+  it('says an unknown word is missing and offers Next instead of a retry', async () => {
+    mockBackend()
+    renderApp('/w/notaword')
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByText("We don't have that word")).toBeInTheDocument()
+    expect(within(alert).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    fireEvent.click(within(alert).getByRole('button', { name: 'Next word' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'lacuna' })).toBeInTheDocument()
+  })
+
+  it('tells rate limiting, server trouble and a lost connection apart', async () => {
+    for (const [status, text] of [
+      [429, /Too many requests/],
+      [500, /The server had a problem/],
+      [null, /Check your connection/],
+    ] as const) {
+      mockApi(() => {
+        if (status === null) throw new TypeError('Failed to fetch')
+        return makeResponse({ error: 'x' }, false, status)
+      })
+      const { unmount } = renderApp('/')
+      expect(await screen.findByRole('alert')).toHaveTextContent(text)
+      unmount()
+    }
+  })
+})
+
+describe('words and saves that need care', () => {
+  it('treats "constructor" like any other word', async () => {
+    const constructor = makeCard({ slug: 'constructor', score: 59 })
+    const words: Record<string, typeof constructor> = { constructor }
+    mockBackend({ words })
+    renderApp('/w/constructor')
+    await screen.findByRole('heading', { level: 1, name: 'constructor' })
+    expect(screen.getByText('New')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal' }))
+    expect(screen.getByText('Seen 1×')).toBeInTheDocument()
+    expect(storedSave().total).toBe(59)
+  })
+
+  it('adds to what another tab saved even when no storage event arrived', async () => {
+    mockBackend({ random: () => [lacuna, sedulous] })
+    renderApp('/')
+    await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    const other = { score: 16, band: 1, count: 1, actions: { view: 1 }, first: '', last: '' }
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, total: 16, words: { gap: other } }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next word' }))
+    await screen.findByRole('heading', { level: 1, name: 'sedulous' })
+    expect(Object.keys(storedSave().words)).toEqual(['gap', 'sedulous'])
+    expect(storedSave().total).toBe(16 + 45)
+  })
+
+  it('never overwrites a save it could neither read nor back up', async () => {
+    localStorage.setItem(SAVE_KEY, '{not json')
+    const setItem = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key === BACKUP_KEY) throw new Error('quota')
+      setItem.call(this, key, value)
+    })
+    mockBackend({ random: () => [lacuna, sedulous] })
+    renderApp('/')
+    await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    fireEvent.click(screen.getByRole('button', { name: 'Next word' }))
+    await screen.findByRole('heading', { level: 1, name: 'sedulous' })
+    expect(localStorage.getItem(SAVE_KEY)).toBe('{not json')
+    expect(screen.getByRole('button', { name: 'Your score and history' })).toHaveTextContent('45 pts')
+  })
+
+  it('shows the citation under a quotation', async () => {
+    const quoted = makeCard({ slug: 'quoted', example: 'A line.', exampleRef: '1900, A. Writer' })
+    mockBackend({ words: { quoted } })
+    renderApp('/w/quoted')
+    expect(await screen.findByText('1900, A. Writer')).toBeInTheDocument()
+  })
+})
+
 describe('accessibility and layout structure', () => {
   it('focuses and announces a new card after Next and keeps focus after Reveal', async () => {
     mockBackend({
@@ -459,7 +539,7 @@ describe('accessibility and layout structure', () => {
     expect(heading).not.toBeInTheDocument()
   })
 
-  it('renders a disabled mobile action bar while loading or in error', async () => {
+  it('keeps Next usable in the mobile action bar after an error', async () => {
     mockApi((url) => {
       if (url.pathname === '/api/random') return makeResponse({ error: 'down' }, false, 500)
       if (url.pathname === '/api/today') return makeResponse(quotidian)
@@ -469,7 +549,8 @@ describe('accessibility and layout structure', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy share link' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Reveal' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Next word' })).toBeDisabled()
+    const bar = screen.getByLabelText('Card actions')
+    expect(within(bar).getByRole('button', { name: 'Next word' })).toBeEnabled()
   })
 
   it('places related words inside the card on narrow screens and beside it on wide screens', async () => {

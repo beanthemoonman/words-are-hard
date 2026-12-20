@@ -6,10 +6,11 @@ import {
   THEME_KEY,
   clearSave,
   emptySave,
-  isSaveState,
+  getEntry,
   loadBand,
   loadSave,
   loadTheme,
+  parseSave,
   persistSave,
   recordInteraction,
   saveBand,
@@ -76,11 +77,24 @@ describe('save scoring and interactions', () => {
   })
 
   it('rejects malformed save shapes', () => {
-    expect(isSaveState(null)).toBe(false)
-    expect(isSaveState({ v: 2, total: 0, words: {} })).toBe(false)
-    expect(isSaveState({ v: 1, total: 0, words: [] })).toBe(false)
-    expect(isSaveState({ v: 1, total: 0, words: { gap: { score: 16, band: 0, count: 1, actions: {}, first: '', last: '' } } })).toBe(false)
-    expect(isSaveState({ v: 1, total: 0, words: {} })).toBe(true)
+    for (const value of [null, 3, [], { v: 2, total: 0, words: {} }, { v: 1, total: 0, words: [] }, { v: 1, total: 0 }]) {
+      expect(parseSave(JSON.stringify(value))).toBeNull()
+    }
+    expect(parseSave('{not json')).toBeNull()
+    const badBand = { score: 16, band: 0, count: 1, actions: {}, first: '', last: '' }
+    expect(parseSave(JSON.stringify({ v: 1, total: 0, words: { gap: badBand } }))?.complete).toBe(false)
+    expect(parseSave(JSON.stringify(emptySave()))).toEqual({ save: emptySave(), complete: true })
+  })
+
+  it('records and finds words named after Object.prototype members', () => {
+    for (const slug of ['constructor', 'valueOf']) {
+      expect(getEntry(emptySave(), slug)).toBeUndefined()
+      const once = recordInteraction(emptySave(), { slug, score: 59, band: 2 }, 'view', now)
+      const twice = recordInteraction(once, { slug, score: 59, band: 2 }, 'reveal', now)
+      expect(twice.total).toBe(59)
+      expect(getEntry(twice, slug)).toMatchObject({ count: 2, actions: { view: 1, reveal: 1 } })
+      expect(parseSave(JSON.stringify(twice))).toEqual({ save: twice, complete: true })
+    }
   })
 })
 
@@ -129,15 +143,48 @@ describe('localStorage load, backup and blocked storage', () => {
 
   it('rejects malformed actions in a v1 save', () => {
     const base = { score: 16, band: 1, count: 1, actions: { view: 1 }, first: '', last: '' }
-    for (const actions of [{ view: 'x' }, { view: -1 }, { view: 1, bogus: 1 }, [], null]) {
+    for (const actions of [{ view: 'x' }, { view: -1 }, [], null]) {
       const raw = JSON.stringify({ v: 1, total: 16, words: { gap: { ...base, actions } } })
-      expect(isSaveState(JSON.parse(raw))).toBe(false)
+      expect(parseSave(raw)?.complete).toBe(false)
       localStorage.setItem(SAVE_KEY, raw)
       const loaded = loadSave()
       expect(loaded.save).toEqual(emptySave())
       expect(localStorage.getItem(BACKUP_KEY)).toBe(raw)
       localStorage.clear()
     }
+  })
+
+  it('keeps the good words, recomputes the total and backs up when one word is damaged', () => {
+    const save = recordInteraction(recordInteraction(emptySave(), lacuna, 'view', now), gap, 'view', now)
+    const raw = JSON.stringify({ ...save, words: { ...save.words, broken: { score: 'x' } }, total: 999 })
+    localStorage.setItem(SAVE_KEY, raw)
+    expect(loadSave()).toEqual({ save, blocked: false })
+    expect(localStorage.getItem(BACKUP_KEY)).toBe(raw)
+  })
+
+  it('accepts an action added by a newer version', () => {
+    const raw = JSON.stringify({
+      v: 1,
+      total: 16,
+      words: { gap: { score: 16, band: 1, count: 2, actions: { view: 1, listen: 1 }, first: '', last: '' } },
+    })
+    localStorage.setItem(SAVE_KEY, raw)
+    expect(loadSave().save).toEqual(JSON.parse(raw))
+    expect(localStorage.getItem(BACKUP_KEY)).toBeNull()
+  })
+
+  it('leaves an unreadable save in place when the backup cannot be written', () => {
+    const items = new Map([[SAVE_KEY, '{not json']])
+    const full = {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (key === BACKUP_KEY) throw new Error('quota')
+        items.set(key, value)
+      },
+      removeItem: (key: string) => items.delete(key),
+    } as unknown as Storage
+    expect(loadSave(full)).toEqual({ save: emptySave(), blocked: true })
+    expect(items.get(SAVE_KEY)).toBe('{not json')
   })
 
   it('keeps the save in memory when storage is blocked or missing', () => {

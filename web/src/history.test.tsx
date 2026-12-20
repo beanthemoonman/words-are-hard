@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { SAVE_KEY } from './save'
-import { mockBackend, renderApp } from './test/helpers'
+import { lacuna, mockBackend, renderApp, sedulous } from './test/helpers'
 
 const seededSave = {
   v: 1,
@@ -185,6 +185,55 @@ describe('History page', () => {
     expect(back).toBeInTheDocument()
     fireEvent.click(back)
     expect(await screen.findByRole('heading', { level: 1, name: 'lacuna' })).toBeInTheDocument()
+  })
+
+  it('goes back to the same card with guess mode and the reveal kept, and still skips seen words', async () => {
+    let randomCalls = 0
+    mockBackend({
+      random: () => {
+        randomCalls += 1
+        return randomCalls === 3 ? sedulous : lacuna
+      },
+    })
+    renderApp('/')
+    await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    fireEvent.click(screen.getByRole('button', { name: /Guess mode/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal' }))
+
+    fireEvent.keyDown(document.body, { key: 'h' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to words' }))
+    await screen.findByRole('heading', { level: 1, name: 'lacuna' })
+    expect(randomCalls).toBe(1)
+    expect(screen.getByRole('button', { name: /Guess mode/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(lacuna.definition)).toBeInTheDocument()
+
+    // Call 2 repeats lacuna, which is still remembered, so call 3 is used.
+    fireEvent.click(screen.getByRole('button', { name: 'Next word' }))
+    await screen.findByRole('heading', { level: 1, name: 'sedulous' })
+    expect(randomCalls).toBe(3)
+  })
+
+  it('ignores a save from a newer version written by another tab', () => {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(seededSave))
+    renderApp('/history')
+    const newer = JSON.stringify({ v: 2, anything: true })
+    act(() => {
+      localStorage.setItem(SAVE_KEY, newer)
+      window.dispatchEvent(new StorageEvent('storage', { key: SAVE_KEY, newValue: newer }))
+    })
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    expect(localStorage.getItem(SAVE_KEY)).toBe(newer)
+  })
+
+  it('reloads the save when the page returns from the back/forward cache', () => {
+    renderApp('/history')
+    localStorage.setItem(SAVE_KEY, JSON.stringify(seededSave))
+    const event = new Event('pageshow') as PageTransitionEvent
+    Object.defineProperty(event, 'persisted', { value: true })
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
   })
 
   it('shows Not saving in this browser when storage is blocked', async () => {

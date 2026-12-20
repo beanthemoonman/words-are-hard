@@ -18,6 +18,8 @@ type Word struct {
 	BandSeq   int
 	Gloss     string
 	Example   string
+	// ExampleRef is the citation when Example is a quotation.
+	ExampleRef string
 }
 
 // Related is a synonym or broader link between two word slugs.

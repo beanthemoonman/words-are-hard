@@ -31,6 +31,7 @@ CREATE TABLE examples (
   sense_id INTEGER NOT NULL REFERENCES senses(id),
   n        INTEGER NOT NULL,
   text     TEXT NOT NULL,
+  ref      TEXT,                       -- citation when text is a quotation
   PRIMARY KEY (sense_id, n)
 );
 CREATE TABLE related (

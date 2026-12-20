@@ -94,7 +94,7 @@ func (s *Service) Random(ctx context.Context, band int) (api.Card, error) {
 		slug: row.Slug, lemma: row.Lemma, pos: row.Pos,
 		ipa: nullString(row.Ipa), etymology: nullString(row.Etymology),
 		band: int(row.Band), bandLabel: row.BandLabel, score: int(row.Score),
-		definition: row.Definition, example: nullString(row.Example),
+		definition: row.Definition, example: nullString(row.Example), exampleRef: nullString(row.ExampleRef),
 		dataBuild: row.DataBuild,
 	})
 }
@@ -112,7 +112,7 @@ func (s *Service) Word(ctx context.Context, slug string) (api.Card, error) {
 		slug: row.Slug, lemma: row.Lemma, pos: row.Pos,
 		ipa: nullString(row.Ipa), etymology: nullString(row.Etymology),
 		band: int(row.Band), bandLabel: row.BandLabel, score: int(row.Score),
-		definition: row.Definition, example: nullString(row.Example),
+		definition: row.Definition, example: nullString(row.Example), exampleRef: nullString(row.ExampleRef),
 		dataBuild: row.DataBuild,
 	})
 }
@@ -141,7 +141,7 @@ func (s *Service) TodayAt(ctx context.Context, now time.Time) (api.Card, error) 
 		slug: row.Slug, lemma: row.Lemma, pos: row.Pos,
 		ipa: nullString(row.Ipa), etymology: nullString(row.Etymology),
 		band: int(row.Band), bandLabel: row.BandLabel, score: int(row.Score),
-		definition: row.Definition, example: nullString(row.Example),
+		definition: row.Definition, example: nullString(row.Example), exampleRef: nullString(row.ExampleRef),
 		dataBuild: row.DataBuild,
 	})
 }
@@ -169,6 +169,7 @@ func todaySeq(date string, count int) int64 {
 type cardFields struct {
 	slug, lemma, pos        string
 	ipa, etymology, example *string
+	exampleRef              *string
 	band                    int
 	bandLabel               string
 	score                   int
@@ -191,6 +192,7 @@ func (s *Service) card(ctx context.Context, f cardFields) (api.Card, error) {
 		Score:      f.score,
 		Definition: f.definition,
 		Example:    f.example,
+		ExampleRef: f.exampleRef,
 		Etymology:  f.etymology,
 		Related:    links,
 		Source:     "https://en.wiktionary.org/wiki/" + url.PathEscape(f.slug),

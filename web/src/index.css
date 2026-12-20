@@ -394,6 +394,13 @@ button:disabled {
   color: var(--mute);
 }
 
+.card-cite {
+  margin-top: -8px;
+  font-size: 13px;
+  color: var(--mute);
+  overflow-wrap: anywhere;
+}
+
 .card-origin {
   font-size: 14px;
   color: var(--mute);
@@ -618,6 +625,16 @@ button:disabled {
   font-size: var(--body-size);
   line-height: 1.5;
   color: var(--mute);
+}
+
+.error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.error-next {
+  display: none;
 }
 
 .btn-primary {
@@ -983,6 +1000,10 @@ button:disabled {
     display: none;
   }
 
+  .error-actions .error-next {
+    display: inline-block;
+  }
+
   .history-card,
   .about-card {
     padding: 32px;
@@ -1040,10 +1061,6 @@ button:disabled {
 
   .layout {
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    grid-template-areas:
-      'card today'
-      'card related'
-      'card keyboard';
     gap: 24px;
   }
 
@@ -1052,8 +1069,11 @@ button:disabled {
     border-bottom: 1px solid var(--line);
   }
 
-  .card {
-    grid-area: card;
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
   }
 
   .today-panel,
@@ -1067,7 +1087,6 @@ button:disabled {
   }
 
   .today-panel {
-    grid-area: today;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -1101,7 +1120,6 @@ button:disabled {
   }
 
   .related-block {
-    grid-area: related;
     border-top: 1px solid var(--line);
     border-radius: 14px;
     padding: 18px;
@@ -1135,7 +1153,6 @@ button:disabled {
   }
 
   .keyboard-panel {
-    grid-area: keyboard;
     flex-direction: column;
     gap: 10px;
     font-size: 14px;

@@ -85,6 +85,7 @@ export function WordCard({
       )}
 
       {card.example ? <div className="card-example">“{card.example}”</div> : null}
+      {card.example && card.exampleRef ? <div className="card-cite">{card.exampleRef}</div> : null}
       {card.etymology ? <div className="card-origin">Origin: {card.etymology}</div> : null}
 
       {related && related.length > 0 && onFollow ? (

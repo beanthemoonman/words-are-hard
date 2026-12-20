@@ -116,9 +116,9 @@ func TestWord(t *testing.T) {
 		t.Errorf("meta = %q %q", lacuna.Source, lacuna.DataBuild)
 	}
 	wantRelated := []api.RelatedLink{
-		{Slug: "gap", Kind: api.KindBroader},
 		{Slug: "hiatus", Kind: api.KindSynonym},
 		{Slug: "omission", Kind: api.KindSynonym},
+		{Slug: "gap", Kind: api.KindBroader},
 	}
 	if !reflect.DeepEqual(lacuna.Related, wantRelated) {
 		t.Errorf("related = %+v", lacuna.Related)
@@ -160,9 +160,9 @@ func TestRelated(t *testing.T) {
 	want := api.RelatedResponse{
 		Slug: "lacuna",
 		Related: []api.RelatedLink{
-			{Slug: "gap", Kind: api.KindBroader},
 			{Slug: "hiatus", Kind: api.KindSynonym},
 			{Slug: "omission", Kind: api.KindSynonym},
+			{Slug: "gap", Kind: api.KindBroader},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -176,14 +176,14 @@ func TestRelated(t *testing.T) {
 	want = api.RelatedResponse{
 		Slug: "quotidian",
 		Related: []api.RelatedLink{
-			{Slug: "obstreperous", Kind: api.KindBroader},
-			{Slug: "sedulous", Kind: api.KindBroader},
-			{Slug: "velleity", Kind: api.KindBroader},
-			{Slug: "defenestrate", Kind: api.KindBroader},
 			{Slug: "gap", Kind: api.KindSynonym},
 			{Slug: "hiatus", Kind: api.KindSynonym},
 			{Slug: "apocryphal", Kind: api.KindSynonym},
 			{Slug: "omission", Kind: api.KindSynonym},
+			{Slug: "ephemeral", Kind: api.KindSynonym},
+			{Slug: "lacuna", Kind: api.KindSynonym},
+			{Slug: "obstreperous", Kind: api.KindBroader},
+			{Slug: "sedulous", Kind: api.KindBroader},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {

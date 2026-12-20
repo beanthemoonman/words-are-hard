@@ -29,6 +29,7 @@ type Card struct {
 	Score      int           `json:"score"`
 	Definition string        `json:"definition"`
 	Example    *string       `json:"example"`
+	ExampleRef *string       `json:"exampleRef,omitempty"`
 	Etymology  *string       `json:"etymology"`
 	Related    []RelatedLink `json:"related"`
 	Source     string        `json:"source"`

@@ -121,12 +121,70 @@ test('rarity change loads the chosen band, stores wah:band, and survives reload'
   expect(card.band).toBe(3)
   await expect(page.getByRole('button', { name: 'Your score and history' })).toContainText(`${card.score} pts`)
 
-  const reloadResponse = page.waitForResponse((res) => res.url().includes('/api/random?band=3') && res.status() === 200)
   await page.reload()
-  await expect((await reloadResponse).ok()).toBe(true)
   await expect(page.getByRole('button', { name: 'Obscure' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(heading).toBeVisible()
+  await expect(heading).toHaveText(card.lemma)
   expect((await storedSave(page))?.total).toBe(card.score)
+})
+
+test('Back returns to the word you left, with guess mode kept', async ({ page }) => {
+  await page.goto('/')
+  const heading = page.getByRole('heading', { level: 1 })
+  // Only some fixture words have related links, so step to one of them.
+  const related = page.getByRole('region', { name: 'Related words' }).getByRole('button')
+  await expect(async () => {
+    if ((await related.count()) === 0) await page.keyboard.press('n')
+    await expect(related.first()).toBeVisible({ timeout: 500 })
+  }).toPass()
+  await page.getByRole('button', { name: /Guess mode/ }).click()
+  const word = (await heading.textContent()) ?? ''
+
+  await related.first().click()
+  await expect(page).toHaveURL(/\/w\//)
+  await expect(heading).not.toHaveText(word)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(heading).toHaveText(word)
+
+  await page.getByRole('link', { name: 'History' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your words' })).toBeVisible()
+  await page.goBack()
+  await expect(heading).toHaveText(word)
+  await expect(page.getByRole('button', { name: /Guess mode/ })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('an unknown word says so and Next leads to a card at every width', async ({ page }) => {
+  for (const width of [390, 834, 1280]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/w/nosuchword')
+    const alert = page.getByRole('alert')
+    await expect(alert).toContainText("We don't have that word")
+    await expect(alert.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Next word' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(alert).toHaveCount(0)
+  }
+})
+
+test('the saved theme is applied before the app script runs', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.addInitScript(() => window.localStorage.setItem('wah:theme', 'dark'))
+  await page.route('**/assets/*.js', (route) => route.abort())
+  await page.goto('/')
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(15, 17, 21)')
+})
+
+test('laptop side panels are stacked 16px apart however tall the card is', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/w/gap')
+  await expect(page.locator('.today-panel')).toBeVisible()
+  // Stand in for a long entry; the fixture words are all short.
+  await page.locator('.card').evaluate((el) => {
+    el.style.minHeight = '900px'
+  })
+  const today = await page.locator('.today-panel').boundingBox()
+  const keyboard = await page.locator('.keyboard-panel').boundingBox()
+  expect(Math.round((keyboard?.y ?? 0) - ((today?.y ?? 0) + (today?.height ?? 0)))).toBe(16)
 })
 
 test('today is the deterministic rare word from /api/today', async ({ page, request }) => {
@@ -305,31 +363,22 @@ test('about page and footer show licenses and links', async ({ page }) => {
   await expect(source).toHaveAttribute('target', '_blank')
 })
 
-test('loading, error and retry use the real server after one failed request', async ({ page }) => {
-  let calls = 0
-  await page.route('**/api/random**', async (route) => {
-    calls += 1
-    if (calls === 1) {
-      await new Promise((resolve) => setTimeout(resolve, 250))
-      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'down' }) })
-      return
-    }
-    await route.continue()
-  })
+test('a lost connection shows the error and Try again recovers', async ({ page, context }) => {
+  await page.goto('/w/lacuna')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('lacuna')
 
-  await page.goto('/')
-  await expect(page.getByText('Finding a word…')).toBeVisible()
+  await context.setOffline(true)
+  await page.keyboard.press('n')
   const alert = page.getByRole('alert')
-  await expect(alert).toBeVisible()
   await expect(alert).toContainText("Couldn't load a word")
   await expect(alert).toContainText('Check your connection, then try again. Your saved words are still on this device.')
-  await expect(page.getByRole('button', { name: 'Your score and history' })).toContainText('0 pts')
   expect(await storedSave(page)).toBeNull()
 
+  await context.setOffline(false)
   await alert.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await expect(alert).toHaveCount(0)
-  expect(calls).toBeGreaterThanOrEqual(2)
+  expect(Object.keys((await storedSave(page))?.words ?? {})).toHaveLength(1)
 })
 
 test.describe('responsive layout', () => {
@@ -614,22 +663,17 @@ test('storage events reload and clear the save across two tabs', async ({ page, 
   await expect(page.getByRole('listitem')).toHaveCount(0)
 })
 
-test('client refetches when /api/random repeats a seen word', async ({ page, request }) => {
-  const lacuna = await (await request.get('/api/word/lacuna')).json()
-  const sedulous = await (await request.get('/api/word/sedulous')).json()
-  let calls = 0
-  await page.route('**/api/random**', async (route) => {
-    calls += 1
-    const body = calls === 1 ? lacuna : sedulous
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
-  })
-  await page.goto('/w/lacuna')
+test('Next does not repeat a word until the band runs out', async ({ page }) => {
+  // The fixture has six rare words and the client retries a repeat five times,
+  // so a repeat within three words happens about once in 700 runs.
+  await page.goto('/')
   const heading = page.getByRole('heading', { level: 1 })
-  await expect(heading).toHaveText('lacuna')
-  await page.getByRole('button', { name: 'Next word' }).click()
-  await expect(heading).toHaveText('sedulous')
-  expect(calls).toBe(2)
-  const save = await storedSave(page)
-  expect(save?.words.sedulous).toMatchObject({ count: 1, actions: { view: 1 } })
-  expect(save?.words.lacuna).toBeUndefined()
+  await expect(heading).toBeVisible()
+  const seen = [(await heading.textContent()) ?? '']
+  for (let i = 0; i < 2; i += 1) {
+    await page.keyboard.press('n')
+    await expect(heading).not.toHaveText(seen[seen.length - 1])
+    seen.push((await heading.textContent()) ?? '')
+  }
+  expect(new Set(seen).size).toBe(3)
 })

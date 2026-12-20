@@ -154,28 +154,28 @@ func TestRelatedBySlug(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []store.RelatedBySlugRow{
-		{Slug: "gap", Lemma: "gap", Kind: "broader"},
 		{Slug: "hiatus", Lemma: "hiatus", Kind: "synonym"},
 		{Slug: "omission", Lemma: "omission", Kind: "synonym"},
+		{Slug: "gap", Lemma: "gap", Kind: "broader"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("lacuna related = %+v, want %+v", got, want)
 	}
 
-	// quotidian has 10 rows: broader first by freq_rank, then synonyms, capped at 8.
+	// quotidian has 10 rows: synonyms first by freq_rank, then broader, capped at 8.
 	got, err = q.RelatedBySlug(ctx, "quotidian")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want = []store.RelatedBySlugRow{
-		{Slug: "obstreperous", Lemma: "obstreperous", Kind: "broader"},
-		{Slug: "sedulous", Lemma: "sedulous", Kind: "broader"},
-		{Slug: "velleity", Lemma: "velleity", Kind: "broader"},
-		{Slug: "defenestrate", Lemma: "defenestrate", Kind: "broader"},
 		{Slug: "gap", Lemma: "gap", Kind: "synonym"},
 		{Slug: "hiatus", Lemma: "hiatus", Kind: "synonym"},
 		{Slug: "apocryphal", Lemma: "apocryphal", Kind: "synonym"},
 		{Slug: "omission", Lemma: "omission", Kind: "synonym"},
+		{Slug: "ephemeral", Lemma: "ephemeral", Kind: "synonym"},
+		{Slug: "lacuna", Lemma: "lacuna", Kind: "synonym"},
+		{Slug: "obstreperous", Lemma: "obstreperous", Kind: "broader"},
+		{Slug: "sedulous", Lemma: "sedulous", Kind: "broader"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("quotidian related = %+v, want %+v", got, want)

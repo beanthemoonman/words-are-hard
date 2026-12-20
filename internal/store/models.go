@@ -18,6 +18,7 @@ type Example struct {
 	SenseID int64
 	N       int64
 	Text    sql.NullString
+	Ref     sql.NullString
 }
 
 type Meta struct {

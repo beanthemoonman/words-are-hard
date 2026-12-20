@@ -23,10 +23,13 @@ func TestRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := newHandler(db, id, fstest.MapFS{
+	h, err := newHandler(db, id, fstest.MapFS{
 		"index.html":    {Data: []byte("shell")},
 		"assets/app.js": {Data: []byte("script")},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, tc := range []struct {
 		path string
@@ -54,9 +57,12 @@ func TestRoutesServeCardsFromFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	h := newHandler(db, fixture.DataBuild, fstest.MapFS{
+	h, err := newHandler(db, fixture.DataBuild, fstest.MapFS{
 		"index.html": {Data: []byte("shell")},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, path := range []string{"/api/random?band=2", "/api/word/lacuna", "/api/today", "/api/word/lacuna/related"} {
 		rec := httptest.NewRecorder()

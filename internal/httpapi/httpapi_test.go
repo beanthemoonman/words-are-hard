@@ -1,15 +1,19 @@
 package httpapi_test
 
 import (
+	"compress/gzip"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -17,6 +21,7 @@ import (
 	"words-are-hard/internal/api"
 	"words-are-hard/internal/fixture"
 	"words-are-hard/internal/httpapi"
+	"words-are-hard/internal/pipeline"
 	"words-are-hard/internal/service"
 	"words-are-hard/internal/store"
 )
@@ -43,13 +48,16 @@ func newEnv(t *testing.T, rate *httpapi.RateLimitConfig, seed uint64) *env {
 	}
 	clock := func() time.Time { return e.now }
 	svc := service.New(q, service.WithClock(clock), service.WithRNG(rand.New(rand.NewPCG(seed, seed))))
-	e.h = httpapi.New(httpapi.Config{
+	e.h, err = httpapi.New(httpapi.Config{
 		Service:   svc,
 		Dist:      e.dist,
 		Version:   "test-version",
 		DataBuild: fixture.DataBuild,
 		RateLimit: rate,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return e
 }
 
@@ -185,9 +193,9 @@ func TestWordEndpoint(t *testing.T) {
 		t.Errorf("example = %v", card.Example)
 	}
 	wantRelated := []api.RelatedLink{
-		{Slug: "gap", Kind: "broader"},
 		{Slug: "hiatus", Kind: "synonym"},
 		{Slug: "omission", Kind: "synonym"},
+		{Slug: "gap", Kind: "broader"},
 	}
 	if !reflect.DeepEqual(card.Related, wantRelated) {
 		t.Errorf("related = %+v", card.Related)
@@ -314,22 +322,22 @@ func TestRelatedEndpoint(t *testing.T) {
 		{
 			slug: "lacuna",
 			want: api.RelatedResponse{Slug: "lacuna", Related: []api.RelatedLink{
-				{Slug: "gap", Kind: "broader"},
 				{Slug: "hiatus", Kind: "synonym"},
 				{Slug: "omission", Kind: "synonym"},
+				{Slug: "gap", Kind: "broader"},
 			}},
 		},
 		{
 			slug: "quotidian",
 			want: api.RelatedResponse{Slug: "quotidian", Related: []api.RelatedLink{
-				{Slug: "obstreperous", Kind: "broader"},
-				{Slug: "sedulous", Kind: "broader"},
-				{Slug: "velleity", Kind: "broader"},
-				{Slug: "defenestrate", Kind: "broader"},
 				{Slug: "gap", Kind: "synonym"},
 				{Slug: "hiatus", Kind: "synonym"},
 				{Slug: "apocryphal", Kind: "synonym"},
 				{Slug: "omission", Kind: "synonym"},
+				{Slug: "ephemeral", Kind: "synonym"},
+				{Slug: "lacuna", Kind: "synonym"},
+				{Slug: "obstreperous", Kind: "broader"},
+				{Slug: "sedulous", Kind: "broader"},
 			}},
 		},
 		{slug: "gap", want: api.RelatedResponse{Slug: "gap", Related: []api.RelatedLink{}}},
@@ -479,8 +487,8 @@ func TestUnknownAPIPathsAndWrongMethods(t *testing.T) {
 		if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 			t.Errorf("%s %s Content-Type = %q", tc.method, tc.path, ct)
 		}
-		if allow := rec.Header().Get("Allow"); allow != "GET" {
-			t.Errorf("%s %s Allow = %q, want GET", tc.method, tc.path, allow)
+		if allow := rec.Header().Get("Allow"); allow != "GET, HEAD" {
+			t.Errorf("%s %s Allow = %q, want GET, HEAD", tc.method, tc.path, allow)
 		}
 		var body api.ErrorResponse
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Error == "" {
@@ -547,12 +555,15 @@ func TestTodayUsesOneClockInstantForCardAndCache(t *testing.T) {
 		return instants[i]
 	}
 	svc := service.New(q, service.WithClock(clock), service.WithRNG(rand.New(rand.NewPCG(1, 1))))
-	h := httpapi.New(httpapi.Config{
+	h, err := httpapi.New(httpapi.Config{
 		Service:   svc,
 		Dist:      fstest.MapFS{"index.html": {Data: []byte("shell")}},
 		Version:   "test",
 		DataBuild: fixture.DataBuild,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/today", nil))
 	if rec.Code != 200 {
@@ -582,5 +593,180 @@ func TestTodayUsesOneClockInstantForCardAndCache(t *testing.T) {
 	}
 	if maxAge < 1 || maxAge > 2 {
 		t.Errorf("max-age = %d, want about 1 second until midnight (not cached for a day)", maxAge)
+	}
+}
+
+func TestHeadIsAllowedWithoutABody(t *testing.T) {
+	ts := httptest.NewServer(newEnv(t, nil, 9).h)
+	defer ts.Close()
+	for _, path := range []string{"/", "/healthz", "/w/lacuna", "/api/word/lacuna", "/assets/app.js"} {
+		res, err := http.Head(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Errorf("HEAD %s = %d, want 200", path, res.StatusCode)
+		}
+	}
+	res, err := http.Head(ts.URL + "/api/word/no-such-word")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != 404 {
+		t.Errorf("HEAD unknown word = %d, want 404", res.StatusCode)
+	}
+}
+
+func TestFrontendCaching(t *testing.T) {
+	e := newEnv(t, nil, 10)
+
+	for path, want := range map[string]string{
+		"/":              "no-cache",
+		"/w/lacuna":      "no-cache",
+		"/assets/app.js": "public, max-age=31536000, immutable",
+	} {
+		rec := e.get(t, "GET", path)
+		if cc := rec.Header().Get("Cache-Control"); cc != want {
+			t.Errorf("%s Cache-Control = %q, want %q", path, cc, want)
+		}
+		etag := rec.Header().Get("ETag")
+		if etag == "" {
+			t.Fatalf("%s has no ETag", path)
+		}
+		rec = e.do(t, "GET", path, "192.0.2.10:1", map[string]string{"If-None-Match": etag})
+		if rec.Code != 304 || rec.Body.Len() != 0 {
+			t.Errorf("%s revalidation = %d with %d bytes, want an empty 304", path, rec.Code, rec.Body.Len())
+		}
+	}
+
+	// A build file from an older deploy is a 404, never the HTML shell.
+	rec := e.get(t, "GET", "/assets/old-deadbeef.js")
+	if rec.Code != 404 || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("missing asset = %d, Cache-Control %q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+}
+
+func TestFrontendGzip(t *testing.T) {
+	script := strings.Repeat("console.log('words are hard');", 100)
+	h, err := httpapi.New(httpapi.Config{Dist: fstest.MapFS{
+		"index.html":    {Data: []byte("shell")},
+		"assets/app.js": {Data: []byte(script)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(accept string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "/assets/app.js", nil)
+		req.Header.Set("Accept-Encoding", accept)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	zipped := get("br, gzip;q=0.8")
+	if ce := zipped.Header().Get("Content-Encoding"); ce != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", ce)
+	}
+	if ct := zipped.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+		t.Errorf("Content-Type = %q, want javascript", ct)
+	}
+	zr, err := gzip.NewReader(zipped.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(zr)
+	if err != nil || string(body) != script {
+		t.Errorf("gzip body differs from the file (%v)", err)
+	}
+
+	for _, accept := range []string{"", "br", "gzip;q=0", "gzip; q=0.0"} {
+		plain := get(accept)
+		if plain.Header().Get("Content-Encoding") != "" || plain.Body.String() != script {
+			t.Errorf("Accept-Encoding %q was not served plain", accept)
+		}
+		if plain.Header().Get("ETag") == zipped.Header().Get("ETag") {
+			t.Errorf("plain and gzip bodies share an ETag")
+		}
+	}
+}
+
+// The pipeline writes the database and the server reads it. Build one from tiny
+// sources and serve it, so the two cannot drift apart.
+func TestServesPipelineOutput(t *testing.T) {
+	var freq strings.Builder
+	freq.WriteString("Word\tFREQcount\tFREQlow\n")
+	for rank := 1; rank <= 60000; rank++ {
+		word := fmt.Sprintf("filler%d", rank)
+		switch rank {
+		case 15000:
+			word = "tongs"
+		case 30000:
+			word = "lacuna"
+		case 60000:
+			word = "zymurgy"
+		}
+		fmt.Fprintf(&freq, "%s\t%d\t%d\n", word, 100000-rank, 100000-rank)
+	}
+	kaikki := `{"word":"tongs","lang_code":"en","pos":"noun","senses":[{"tags":["plural","plural-only"],"glosses":["A gripping tool."]}]}
+{"word":"lacuna","lang_code":"en","pos":"noun","etymology_text":"Etymology tree\nLatin lacūna\nEnglish lacuna\nFrom Latin lacūna.","senses":[{"glosses":["A gap."],"examples":[{"text":"A lacuna in the text.","ref":"1900, A. Writer, A Book"}]}]}
+{"word":"zymurgy","lang_code":"en","pos":"adj","senses":[{"glosses":["About brewing."]}]}`
+	oewn := `<LexicalResource><Lexicon id="oewn">
+		<LexicalEntry id="e1"><Lemma writtenForm="tongs" partOfSpeech="n"/></LexicalEntry>
+		<LexicalEntry id="e2"><Lemma writtenForm="lacuna" partOfSpeech="n"/></LexicalEntry>
+		<Synset id="s1" members="e1 e2"><SynsetRelation relType="hypernym" target="s2"/></Synset>
+		<Synset id="s2" members="e1"/>
+	</Lexicon></LexicalResource>`
+	res, err := pipeline.Build(pipeline.Sources{
+		Freq: strings.NewReader(freq.String()), Kaikki: strings.NewReader(kaikki), OEWN: strings.NewReader(oewn),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "vocab.db")
+	if _, err := pipeline.Write(path, "pipeline-build", res); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&immutable=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	h, err := httpapi.New(httpapi.Config{
+		Service: service.New(store.New(db)),
+		Dist:    fstest.MapFS{"index.html": {Data: []byte("shell")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := func(path string) api.Card {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != 200 {
+			t.Fatalf("%s = %d %s", path, rec.Code, rec.Body)
+		}
+		return decodeCard(t, rec)
+	}
+
+	lacuna := card("/api/random?band=2")
+	if lacuna.Slug != "lacuna" || lacuna.Definition != "A gap." || lacuna.Score != 30 || lacuna.DataBuild != "pipeline-build" {
+		t.Errorf("lacuna = %+v", lacuna)
+	}
+	if lacuna.Etymology == nil || *lacuna.Etymology != "From Latin lacūna." {
+		t.Errorf("etymology = %v", lacuna.Etymology)
+	}
+	if lacuna.Example == nil || lacuna.ExampleRef == nil || *lacuna.ExampleRef != "1900, A. Writer, A Book" {
+		t.Errorf("example = %v, ref = %v", lacuna.Example, lacuna.ExampleRef)
+	}
+	// Linked as both synonym and broader: listed once, as a synonym.
+	if want := []api.RelatedLink{{Slug: "tongs", Kind: "synonym"}}; !reflect.DeepEqual(lacuna.Related, want) {
+		t.Errorf("related = %+v, want %+v", lacuna.Related, want)
+	}
+	if today := card("/api/today"); today.Slug != "lacuna" {
+		t.Errorf("today = %q", today.Slug)
+	}
+	if obscure := card("/api/random?band=3"); obscure.Pos != "adjective" || obscure.ExampleRef != nil {
+		t.Errorf("zymurgy = %+v", obscure)
 	}
 }

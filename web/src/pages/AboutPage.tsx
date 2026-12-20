@@ -43,7 +43,7 @@ export function AboutPage() {
             >
               CC BY 4.0
             </a>
-            . Related links were filtered to words shown in the app.
+            , which is derived from Princeton WordNet. Related links were filtered to words shown in the app.
           </li>
           <li>
             Frequency ranks and rarity bands are derived from{' '}

@@ -2,8 +2,10 @@ package pipeline_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,17 +15,17 @@ import (
 	"words-are-hard/internal/pipeline"
 )
 
-func TestParseFreqRanksByCountDescendingWithStableTies(t *testing.T) {
-	tsv := "Word\tFREQcount\tCDcount\r\n" +
-		"Common\t500\t99\r\n" +
-		"tieA\t100\t98\r\n" +
-		"tieB\t100\t90\r\n" +
-		"low\t1\t1\r\n"
+func TestParseFreqTiesShareARank(t *testing.T) {
+	tsv := "Word\tFREQcount\tCDcount\tFREQlow\r\n" +
+		"Common\t500\t99\t500\r\n" +
+		"tieA\t100\t98\t100\r\n" +
+		"tieB\t100\t90\t100\r\n" +
+		"low\t1\t1\t1\r\n"
 	ranks, err := pipeline.ParseFreq(strings.NewReader(tsv))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int{"common": 1, "tiea": 2, "tieb": 3, "low": 4}
+	want := map[string]int{"common": 1, "tiea": 2, "tieb": 2, "low": 4}
 	if len(ranks) != len(want) {
 		t.Fatalf("ranks = %v", ranks)
 	}
@@ -37,8 +39,11 @@ func TestParseFreqRanksByCountDescendingWithStableTies(t *testing.T) {
 func TestParseFreqRejectsBadInput(t *testing.T) {
 	for name, input := range map[string]string{
 		"missing columns": "foo\tbar\na\t1\n",
-		"bad count":       "Word\tFREQcount\na\tnope\n",
-		"negative count":  "Word\tFREQcount\na\t-1\n",
+		"bad count":       "Word\tFREQcount\tFREQlow\na\tnope\t1\n",
+		"negative count":  "Word\tFREQcount\tFREQlow\na\t-1\t1\n",
+		"no lowercase":    "Word\tFREQcount\na\t1\n",
+		"bad lowercase":   "Word\tFREQcount\tFREQlow\na\t1\tx\n",
+		"short row":       "Word\tFREQcount\tFREQlow\na\t1\n",
 		"empty":           "",
 	} {
 		if _, err := pipeline.ParseFreq(strings.NewReader(input)); err == nil {
@@ -227,7 +232,7 @@ func TestParseOEWNRelatedTargetFiltering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := pipeline.SortedRelated(related)
+	got := related // ParseOEWN promises this order
 	want := []pipeline.Related{
 		{From: "alpha", To: "delta", Kind: "broader"},
 		{From: "alpha", To: "beta", Kind: "synonym"},
@@ -251,9 +256,11 @@ func TestParseOEWNRelatedTargetFiltering(t *testing.T) {
 
 func TestBuildEndToEnd(t *testing.T) {
 	var freq strings.Builder
-	freq.WriteString("Word\tFREQcount\n")
+	freq.WriteString("Word\tFREQcount\tFREQlow\n")
 	row := func(word string, count int) {
 		freq.WriteString(word)
+		freq.WriteByte('\t')
+		freq.WriteString(strconv.Itoa(count))
 		freq.WriteByte('\t')
 		freq.WriteString(strconv.Itoa(count))
 		freq.WriteByte('\n')
@@ -324,7 +331,7 @@ func TestBuildEndToEnd(t *testing.T) {
 	// A build with only one band fails.
 	_, err = pipeline.Build(pipeline.Sources{
 		Kaikki: strings.NewReader(`{"word":"only","lang_code":"en","pos":"noun","senses":[{"glosses":["One."]}]}`),
-		Freq:   strings.NewReader("Word\tFREQcount\nonly\t100\n"),
+		Freq:   strings.NewReader("Word\tFREQcount\tFREQlow\nonly\t100\t100\n"),
 		OEWN:   strings.NewReader(`<LexicalResource/>`),
 	})
 	if err == nil {
@@ -499,5 +506,123 @@ func TestWritePreservesExistingDBOnFailure(t *testing.T) {
 			names = append(names, e.Name())
 		}
 		t.Errorf("leftover temp files after failed build: %v", names)
+	}
+}
+
+func TestParseFreqLeavesOutWordsUsedAsNames(t *testing.T) {
+	tsv := "Word\tFREQcount\tFREQlow\n" +
+		"table\t900\t880\n" +
+		"Kensington\t100\t0\n" +
+		"Dumbledore\t60\t6\n" + // exactly 10% lowercase
+		"polish\t50\t20\n" +
+		"Zymurgy\t4\t0\n" // too few uses to call it a name
+	ranks, err := pipeline.ParseFreq(strings.NewReader(tsv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"table": 1, "polish": 4, "zymurgy": 5}
+	if !reflect.DeepEqual(ranks, want) {
+		t.Errorf("ranks = %v, want %v", ranks, want)
+	}
+}
+
+// loadOne runs one kaikki line through the pipeline and reports whether it was kept.
+func loadOne(t *testing.T, line string) (pipeline.Word, bool) {
+	t.Helper()
+	var entry struct{ Word string }
+	if err := json.Unmarshal([]byte(line), &entry); err != nil {
+		t.Fatal(err)
+	}
+	words, err := pipeline.LoadKaikki(strings.NewReader(line), map[string]int{entry.Word: 20000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(words) == 0 {
+		return pipeline.Word{}, false
+	}
+	return words[0], true
+}
+
+func TestEtymologyTreeIsRemoved(t *testing.T) {
+	for name, tc := range map[string]struct{ word, text, want string }{
+		"tree":            {"snobby", `Etymology tree\nEnglish snob\nMiddle English -y\nEnglish -y\nEnglish snobby\nFrom snob + -y.`, "From snob + -y."},
+		"pie and tree":    {"twig", `PIE word\n *dwóh₁\nEtymology tree\nOld English twiġ\nEnglish twig\nFrom Middle English twig.`, "From Middle English twig."},
+		"pie after tree":  {"puny", `Etymology tree\nOld French puisné\nEnglish puny\n PIE word\n *pós\nA respelling of puisne.`, "A respelling of puisne."},
+		"prose then tree": {"fascism", `From Italian fascismo.\nEtymology tree\nItalian fascismo\nEnglish fascism`, "From Italian fascismo."},
+		"tree only":       {"foo", `Etymology tree\nLatin foo\nEnglish foo`, ""},
+		"no end marker":   {"foo", `Etymology tree\nLatin bar`, ""},
+		"plain prose":     {"foo", `From Latin foo.\nSecond line.`, "From Latin foo.\nSecond line."},
+	} {
+		w, ok := loadOne(t, `{"word":"`+tc.word+`","pos":"noun","etymology_text":"`+tc.text+`","senses":[{"glosses":["A thing."]}]}`)
+		if !ok || w.Etymology != tc.want {
+			t.Errorf("%s: etymology = %q (kept %v), want %q", name, w.Etymology, ok, tc.want)
+		}
+	}
+}
+
+func TestNestedGlosses(t *testing.T) {
+	for name, tc := range map[string]struct{ glosses, want string }{
+		"heading with colon": {`"Either of two large amounts:","A million million."`, "A million million."},
+		"senses heading":     {`"Senses relating to a frame around the neck.","A bar joining two oxen."`, "A bar joining two oxen."},
+		"kind of senses":     {`"Interrogative senses.","To what place."`, "To what place."},
+		"real parent":        {`"Not sound.","Not whole, defective."`, "Not sound."},
+		"only a heading":     {`"Literal senses:"`, ""},
+		"notice in child":    {`"A heading:","plural of khaki"`, ""},
+	} {
+		w, ok := loadOne(t, `{"word":"foo","pos":"noun","senses":[{"glosses":[`+tc.glosses+`]}]}`)
+		if ok != (tc.want != "") || w.Gloss != tc.want {
+			t.Errorf("%s: gloss = %q (kept %v), want %q", name, w.Gloss, ok, tc.want)
+		}
+	}
+}
+
+func TestTagsThatKeepOrDropAWord(t *testing.T) {
+	for tags, keep := range map[string]bool{
+		`"plural","plural-only"`: true, // tongs, tweezers
+		`"singular"`:             true, // optics
+		`"plural","form-of"`:     false,
+		`"offensive"`:            false,
+		`"ethnic","slur"`:        false,
+		`"derogatory"`:           true,
+	} {
+		if _, ok := loadOne(t, `{"word":"foo","pos":"noun","senses":[{"tags":[`+tags+`],"glosses":["A thing."]}]}`); ok != keep {
+			t.Errorf("tags %s: kept = %v, want %v", tags, ok, keep)
+		}
+	}
+}
+
+func TestSlurDropsTheWordOnlyWhenItLeads(t *testing.T) {
+	slur := `{"tags":["ethnic","slur"],"glosses":["A slur."]}`
+	clean := `{"glosses":["A garden tool."]}`
+	if w, ok := loadOne(t, `{"word":"foo","pos":"noun","senses":[`+slur+`,`+clean+`]}`); ok {
+		t.Errorf("slur-first word kept as %q", w.Gloss)
+	}
+	if w, _ := loadOne(t, `{"word":"foo","pos":"noun","senses":[`+clean+`,`+slur+`]}`); w.Gloss != "A garden tool." {
+		t.Errorf("gloss = %q, want the clean leading sense", w.Gloss)
+	}
+}
+
+func TestPartOfSpeechNames(t *testing.T) {
+	for code, want := range map[string]string{"adj": "adjective", "adv": "adverb", "intj": "interjection", "noun": "noun", "unknown": "unknown"} {
+		w, _ := loadOne(t, `{"word":"foo","pos":"`+code+`","senses":[{"glosses":["A thing."]}]}`)
+		if w.Pos != want {
+			t.Errorf("pos %q = %q, want %q", code, w.Pos, want)
+		}
+	}
+}
+
+func TestExamplesKeepTheirCitation(t *testing.T) {
+	long := strings.Repeat("x", 301)
+	for name, tc := range map[string]struct{ examples, text, ref string }{
+		"prefers uncited":   {`{"text":"Quoted.","ref":"1900, Someone"},{"text":"Written for the entry."}`, "Written for the entry.", ""},
+		"quotation and ref": {`{"text":"Quoted.","ref":"1900, Someone:"}`, "Quoted.", "1900, Someone"},
+		"skips long quotes": {`{"text":"` + long + `","ref":"1900, A"},{"text":"Short.","ref":"1901, B"}`, "Short.", "1901, B"},
+		"skips long text":   {`{"text":"` + long + `"},{"text":"Short.","ref":"1901, B"}`, "Short.", "1901, B"},
+		"only a long quote": {`{"text":"` + long + `","ref":"1900, A"}`, "", ""},
+	} {
+		w, ok := loadOne(t, `{"word":"foo","pos":"noun","senses":[{"glosses":["A thing."],"examples":[`+tc.examples+`]}]}`)
+		if !ok || w.Example != tc.text || w.ExampleRef != tc.ref {
+			t.Errorf("%s: example = %q, ref = %q", name, w.Example, w.ExampleRef)
+		}
 	}
 }

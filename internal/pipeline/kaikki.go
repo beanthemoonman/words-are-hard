@@ -28,6 +28,7 @@ type kaikkiSense struct {
 
 type kaikkiExample struct {
 	Text string `json:"text"`
+	Ref  string `json:"ref"` // citation, set when the example is a quotation
 }
 
 type kaikkiSound struct {
@@ -46,14 +47,34 @@ var excludedTags = map[string]bool{
 	"nonstandard":   true,
 	"non-standard":  true,
 	"inflection-of": true,
-	"plural":        true,
-	"singular":      true,
-	"past":          true,
-	"participle":    true,
-	"gerund":        true,
-	"comparative":   true,
-	"superlative":   true,
 	"proper-noun":   true,
+	// Number and tense tags are deliberately absent: they also mark real
+	// headwords such as "tongs" and "optics". Inflections carry form-of.
+}
+
+// A word whose leading sense has one of these tags is dropped outright. Moving on
+// to its next sense would still put a slur on a card, now without context.
+var droppedWordTags = map[string]bool{"slur": true, "offensive": true}
+
+// posNames expands kaikki's part-of-speech codes for display. Codes that are
+// already words ("noun", "verb", "article") are stored as they are.
+var posNames = map[string]string{
+	"adj":         "adjective",
+	"adv":         "adverb",
+	"conj":        "conjunction",
+	"det":         "determiner",
+	"intj":        "interjection",
+	"num":         "numeral",
+	"prep":        "preposition",
+	"prep_phrase": "prepositional phrase",
+	"pron":        "pronoun",
+}
+
+func posName(code string) string {
+	if name, ok := posNames[code]; ok {
+		return name
+	}
+	return code
 }
 
 // Form-of gloss notices are written by wiktextract without tags for many
@@ -223,24 +244,117 @@ func entryToWord(entry kaikkiEntry, ranks map[string]int) (Word, bool) {
 		return Word{}, false
 	}
 	return Word{
-		Slug:      slug,
-		Lemma:     lemma,
-		Pos:       entry.Pos,
-		IPA:       pickIPA(entry.Sounds),
-		Etymology: strings.TrimSpace(entry.EtymologyText),
-		FreqRank:  rank,
-		Gloss:     gloss,
-		Example:   example,
+		Slug:       slug,
+		Lemma:      lemma,
+		Pos:        posName(entry.Pos),
+		IPA:        pickIPA(entry.Sounds),
+		Etymology:  cleanEtymology(lemma, entry.EtymologyText),
+		FreqRank:   rank,
+		Gloss:      gloss,
+		Example:    example.Text,
+		ExampleRef: example.Ref,
 	}, true
 }
 
-func pickSense(senses []kaikkiSense) (gloss, example string, ok bool) {
+// cleanEtymology removes the flattened "Etymology tree" and "PIE word" blocks
+// that kaikki puts around the prose. A tree always ends at the line for the
+// English word itself.
+func cleanEtymology(lemma, text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) != "Etymology tree" {
+			continue
+		}
+		end := len(lines) // no end marker: better no origin than a raw tree
+		for j := len(lines) - 1; j > i; j-- {
+			if strings.HasPrefix(lines[j], "English "+lemma) {
+				end = j + 1
+				break
+			}
+		}
+		lines = append(lines[:i:i], lines[end:]...)
+		break
+	}
+	var kept []string
+	for i := 0; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == "PIE word" {
+			for i+1 < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[i+1]), "*") {
+				i++
+			}
+			continue
+		}
+		kept = append(kept, lines[i])
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
+// pickGloss chooses from one sense's glosses, which run from parent to child.
+// The parent is the broader definition, unless it is only a heading such as
+// "Literal senses:", in which case the definition is the last gloss.
+func pickGloss(glosses []string) string {
+	var levels []string
+	for _, g := range glosses {
+		if g = strings.TrimSpace(g); g == "" {
+			continue
+		}
+		if isFormOfNotice(g) {
+			return ""
+		}
+		levels = append(levels, g)
+	}
+	if len(levels) == 0 {
+		return ""
+	}
+	if !isHeading(levels[0]) {
+		return levels[0]
+	}
+	last := levels[len(levels)-1]
+	if isHeading(last) {
+		return ""
+	}
+	return last
+}
+
+func isHeading(gloss string) bool {
+	if strings.HasSuffix(gloss, ":") {
+		return true
+	}
+	lower := strings.ToLower(gloss)
+	return strings.HasPrefix(lower, "senses ") || strings.HasSuffix(strings.TrimRight(lower, "."), " senses")
+}
+
+const maxExample = 300 // bytes; longer passages do not fit a card
+
+// pickExample prefers an example written for Wiktionary over a quotation, which
+// must keep its citation.
+func pickExample(examples []kaikkiExample) kaikkiExample {
+	var quote kaikkiExample
+	for _, ex := range examples {
+		ex.Text = strings.TrimSpace(ex.Text)
+		ex.Ref = strings.TrimRight(strings.TrimSpace(ex.Ref), ":")
+		if ex.Text == "" || len(ex.Text) > maxExample {
+			continue
+		}
+		if ex.Ref == "" {
+			return ex
+		}
+		if quote.Text == "" {
+			quote = ex
+		}
+	}
+	return quote
+}
+
+func pickSense(senses []kaikkiSense) (gloss string, example kaikkiExample, ok bool) {
 	for _, s := range senses {
 		if hasRawValue(s.FormOf) || hasRawValue(s.AltOf) {
 			continue
 		}
 		skip := false
 		for _, tag := range s.Tags {
+			if droppedWordTags[strings.ToLower(tag)] {
+				return "", kaikkiExample{}, false
+			}
 			if excludedTags[strings.ToLower(tag)] {
 				skip = true
 				break
@@ -249,25 +363,12 @@ func pickSense(senses []kaikkiSense) (gloss, example string, ok bool) {
 		if skip {
 			continue
 		}
-		gloss = ""
-		for _, g := range s.Glosses {
-			if g = strings.TrimSpace(g); g != "" {
-				gloss = g
-				break
-			}
-		}
-		if gloss == "" || isFormOfNotice(gloss) {
+		if gloss = pickGloss(s.Glosses); gloss == "" {
 			continue
 		}
-		for _, ex := range s.Examples {
-			if ex.Text = strings.TrimSpace(ex.Text); ex.Text != "" {
-				example = ex.Text
-				break
-			}
-		}
-		return gloss, example, true
+		return gloss, pickExample(s.Examples), true
 	}
-	return "", "", false
+	return "", kaikkiExample{}, false
 }
 
 func pickIPA(sounds []kaikkiSound) string {

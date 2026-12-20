@@ -46,7 +46,7 @@ internal/static/       embedded frontend build
 + internal/httpapi/    handlers, rate limit, cache headers (phase 2)
 web/src/               React app
 + web/e2e/             Playwright (phase 3)
-data/sources.lock.json source URLs and sha256, the data cache key
+data/sources.lock.json source URLs and sha256, part of the data cache key
 .github/workflows/     ci.yml
                        + data-refresh.yml (phase 4)
 + deploy/compose.yaml  (phase 5)
@@ -61,18 +61,22 @@ data/sources.lock.json source URLs and sha256, the data cache key
 | `GET /api/word/{slug}` | one card | `public, max-age=86400` |
 | `GET /api/today` | one card | `public`, until 00:00 UTC |
 | `GET /api/word/{slug}/related` | up to 8 links | `public, max-age=86400` |
+| `/assets/*` | hashed build files, 404 if missing | `public`, one year, `immutable` |
+| any other path | the app shell, with an `ETag` | `no-cache` |
 | `GET /healthz` (exists) | version, data build id | `no-store` |
 
-The sample card JSON is on the design page. It also needs a `score` field, which
-the wireframes added later.
+Every route also answers `HEAD`. The sample card JSON is on the design page. It
+also needs a `score` field, which the wireframes added later, and an optional
+`exampleRef`, the citation when the example is a quotation.
 
 ### Schema
 
 The schema is in [`internal/store/schema.sql`](../internal/store/schema.sql). It
-differs from the design page in three ways:
+differs from the design page in four ways:
 
 - `words.score`, because the save spec says it is computed at build time.
 - A `meta` table holding the data build id that `/healthz` reports.
+- `examples.ref`, the citation for a quotation.
 - Keys on `senses`, `examples` and `related`, so card lookups are indexed.
 
 ## Frontend
@@ -111,8 +115,12 @@ shape is in `SaveSpec.dc.html`.
 - Wrap all storage access in try/catch. If storage is unavailable, keep the save
   in memory and say so on History.
 - If the JSON does not parse or `v` is unknown, copy the raw string to
-  `wah:save:backup` and start fresh. Never throw on load.
-- Listen for the `storage` event so two tabs do not overwrite each other.
+  `wah:save:backup` and start fresh. If that copy fails, leave the save alone and
+  treat storage as unavailable. Never throw on load.
+- If single words are damaged, back up the raw string, keep the rest and
+  recompute the total. Unknown action names are kept.
+- Re-read storage before each write, and listen for `storage` and `pageshow`, so
+  two tabs do not overwrite each other.
 - Clearing history takes a second tap.
 
 ## Phases
@@ -149,7 +157,8 @@ part: it decides the bands, the image size and whether the cards are any good.
 - [x] The four `/api` endpoints with the cache headers above
 - [x] Per-IP rate limit on `/api/*`
 - [x] Tests with a fixed RNG seed against a small handcrafted fixture db built
-      directly through `store.Create` (`internal/fixture`)
+      directly through `store.Create` (`internal/fixture`), plus one test that
+      serves a database built by the pipeline
 
 **Exit:** every endpoint passes its tests against the fixture db.
 
@@ -159,7 +168,8 @@ part: it decides the bands, the image size and whether the cards are any good.
 - [x] Card, rarity control, related list, side panel, and all six states
 - [x] Save module with tests for scoring, corrupt data and blocked storage
 - [x] Guess mode, keyboard shortcuts, theme toggle, share
-- [x] Skip recently seen words: up to 200 slugs in memory, refetch on a repeat
+- [x] Skip recently seen words: up to 200 slugs in memory for as long as
+      the page is open, refetch on a repeat
 - [x] Wiktionary link on every card; data licenses in the footer and on About
 
 **Exit:** a Playwright run opens the app, taps next, reveals, follows a related
@@ -167,7 +177,8 @@ word, shares, reopens the same card, and sees the right score in History.
 
 ### 4. CI and releases
 
-- [x] Cache `vocab.db` in CI, keyed by the hash of `sources.lock.json`
+- [x] Cache `vocab.db` in CI, keyed by the hash of `sources.lock.json` and the
+      pipeline and store code
 - [x] golangci-lint and eslint
 - [x] On merge to main: Trivy scan, push to GHCR, Playwright against the image
 - [x] `data-refresh.yml`: monthly rebuild that opens a PR with a diff summary
@@ -197,20 +208,31 @@ These defaults are binding for the implementation:
   `DATA-LICENSES.md`.
 - **Band cutoffs and numbering:** bands 1–3 everywhere including the save, with
   rank 15,000–29,999 uncommon, 30,000–59,999 rare and 60,000+ obscure.
+- **Ties and names:** words with equal counts share a rank, so every obscure word
+  (one use in the corpus) scores 60. Words with at least 5 uses, 90% of them
+  capitalized, are treated as names and left out.
+- **Word filters:** a word is dropped when its leading sense is tagged `slur` or
+  `offensive`. `derogatory` words are kept. Plural-only and singular-only nouns
+  such as "tongs" and "optics" are kept.
+- **Definitions:** the broadest gloss of the first usable sense, unless that is
+  only a heading, in which case the most specific one. Etymology trees are
+  stripped. Examples are capped at 300 bytes.
+- **Going back:** a random word keeps its slug in the history entry, so Back and
+  reload show the same word. "Back to words" returns to the last card.
 - **Today's word:** band 2 (rare), deterministic from the UTC date.
 - **Remembered band:** `localStorage` key `wah:band`.
-- **Related words:** only targets that have cards are linked. Following a related
+- **Related words:** only targets that have cards are linked, synonyms first. Following a related
   word counts `related` for the card you leave; the new card counts only when
   acted on.
 - **Rate limiting:** per direct client IP for now; no forwarded header is trusted.
 - **Code license:** not decided in this project phase; no license file needed yet.
 
-Measured build (2026-12-20, data build `2026-12-20.99a73d04a932`):
+Measured build (2026-12-20, data build `2026-12-20.f6b12850310b`):
 
-- Band rows: 8,591 uncommon / 14,882 rare / 7,072 obscure (30,545 words total).
-- `vocab.db`: 16,748,544 bytes (~15.97 MiB); 19,027 examples, 31,668 related links.
-- Related coverage: 13,215 / 30,545 words (43.3%) have at least one related link
-  (synonyms for 8,984 words, broader links for 7,880 words).
+- Band rows: 8,150 uncommon / 14,484 rare / 6,894 obscure (29,528 words total).
+- `vocab.db`: 13,955,072 bytes (~13.31 MiB); 17,696 examples, 30,907 related links.
+- Related coverage: 12,914 / 29,528 words (43.7%) have at least one related link
+  (synonyms for 8,788 words, broader links for 7,687 words).
 - The 50-words-per-band editorial review is still pending.
 
 ## Open questions

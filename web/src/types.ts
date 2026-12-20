@@ -17,6 +17,7 @@ export interface Card {
   score: number
   definition: string
   example: string | null
+  exampleRef?: string
   etymology: string | null
   related: RelatedLink[]
   source: string

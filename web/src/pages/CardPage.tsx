@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { api } from '../api'
+import { useLocation, useNavigate, type Location } from 'react-router-dom'
+import { api, ApiError } from '../api'
 import { KeyboardPanel, TodayPanel } from '../components/SidePanels'
 import { RarityControl } from '../components/RarityControl'
 import { RelatedList } from '../components/RelatedList'
 import { ShareIcon, WordCard } from '../components/WordCard'
+import type { CardSession } from '../hooks/useCardSession'
 import { useKeyboard } from '../hooks/useKeyboard'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useSave } from '../hooks/useSave'
-import { useSeenWords } from '../hooks/useSeenWords'
-import { loadBand, saveBand } from '../save'
+import { getEntry, loadBand, saveBand } from '../save'
 import { copyText, wordUrl } from '../share'
 import type { Band, Card, RelatedLink } from '../types'
 
@@ -26,6 +26,23 @@ function slugFromPath(pathname: string): string | null {
   } catch {
     return match[1]
   }
+}
+
+/**
+ * Every load starts from a history entry. A random word has no URL of its own,
+ * so its slug is kept in the entry's state once it has loaded; going back or
+ * reloading then shows the same word.
+ */
+interface EntryState {
+  slug?: string
+  /** Set by Next and the rarity buttons: the word that loads counts as a view. */
+  next?: boolean
+}
+
+function targetFor(location: Location, band: Band): LoadTarget {
+  if (location.pathname === '/today') return { type: 'today' }
+  const slug = slugFromPath(location.pathname) ?? (location.state as EntryState | null)?.slug
+  return slug ? { type: 'word', slug } : { type: 'random', band }
 }
 
 function LoadingState() {
@@ -47,38 +64,54 @@ function LoadingState() {
   )
 }
 
-function ErrorState({ onRetry }: { onRetry: () => void }) {
+function errorText(status: number | null): string {
+  if (status === 404) return 'The link may be mistyped, or the word was removed when the dictionary was updated.'
+  if (status === 429) return 'Too many requests. Wait a few seconds, then try again.'
+  if (status !== null) return 'The server had a problem. Try again in a moment. Your saved words are still on this device.'
+  return 'Check your connection, then try again. Your saved words are still on this device.'
+}
+
+// status is null when no response arrived at all.
+function ErrorState({ status, onRetry, onNext }: { status: number | null; onRetry: () => void; onNext: () => void }) {
+  const notFound = status === 404
   return (
     <div className="error" role="alert">
       <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
         <circle cx="12" cy="12" r="10" />
         <path d="M12 7v6M12 17h.01" />
       </svg>
-      <div className="error-title">Couldn't load a word</div>
-      <div className="error-text">
-        Check your connection, then try again. Your saved words are still on this device.
+      <div className="error-title">{notFound ? "We don't have that word" : "Couldn't load a word"}</div>
+      <div className="error-text">{errorText(status)}</div>
+      <div className="error-actions">
+        {notFound ? null : (
+          <button type="button" className="btn-primary" onClick={onRetry}>
+            Try again
+          </button>
+        )}
+        {/* Below 768px the action bar has this button. */}
+        <button type="button" className={`error-next ${notFound ? 'btn-primary' : 'secondary-button'}`} onClick={onNext}>
+          Next word
+        </button>
       </div>
-      <button type="button" className="btn-primary" onClick={onRetry}>
-        Try again
-      </button>
     </div>
   )
 }
 
-export function CardPage() {
+export function CardPage({ session }: { session: CardSession }) {
   const location = useLocation()
   const navigate = useNavigate()
   const { save, record } = useSave()
-  const { has, add } = useSeenWords()
+  const { has, add } = session.seen
 
   const [band, setBand] = useState<Band>(() => loadBand())
   const bandRef = useRef(band)
   bandRef.current = band
 
   const [status, setStatus] = useState<Status>('loading')
+  const [errorStatus, setErrorStatus] = useState<number | null>(null)
   const [card, setCard] = useState<Card | null>(null)
   const [related, setRelated] = useState<RelatedLink[]>([])
-  const [guessOn, setGuessOn] = useState(false)
+  const [guessOn, setGuessOn] = useState(session.guessOn)
   const [revealed, setRevealed] = useState(false)
   const [shareMessage, setShareMessage] = useState('')
   const [todayCard, setTodayCard] = useState<Card | null>(null)
@@ -87,15 +120,8 @@ export function CardPage() {
   const focusHeadingRef = useRef(false)
 
   const requestRef = useRef(0)
-  const ignorePathRef = useRef<string | null>(null)
+  const cardRef = useRef<Card | null>(null) // the card on screen, or null while loading
   const lastRequestRef = useRef<{ target: LoadTarget; recordView: boolean } | null>(null)
-
-  const targetFromLocation = useCallback((): LoadTarget => {
-    if (location.pathname === '/today') return { type: 'today' }
-    const slug = slugFromPath(location.pathname)
-    if (slug) return { type: 'word', slug }
-    return { type: 'random', band: bandRef.current }
-  }, [location.pathname])
 
   const fetchRandom = useCallback(
     async (targetBand: Band): Promise<Card> => {
@@ -118,9 +144,10 @@ export function CardPage() {
       const recordView = options.recordView ?? false
       lastRequestRef.current = { target, recordView }
       setStatus('loading')
+      cardRef.current = null
       setCard(null)
       setRelated([])
-      setRevealed(false)
+      setRevealed(target.type === 'word' && session.revealed === target.slug)
       setShareMessage('')
 
       try {
@@ -135,10 +162,12 @@ export function CardPage() {
         if (requestId !== requestRef.current) return
 
         add(next.slug)
+        cardRef.current = next
         setCard(next)
         setRelated(next.related ?? [])
         setStatus('ready')
         if (recordView) record(next, 'view')
+        if (target.type === 'random') navigate('/', { replace: true, state: { slug: next.slug } })
 
         void api
           .related(next.slug)
@@ -149,13 +178,14 @@ export function CardPage() {
           .catch(() => {
             // keep the links that came with the card
           })
-      } catch {
+      } catch (error) {
         if (requestId !== requestRef.current) return
         focusHeadingRef.current = false
+        setErrorStatus(error instanceof ApiError ? error.status : null)
         setStatus('error')
       }
     },
-    [add, fetchRandom, record],
+    [add, fetchRandom, navigate, record, session],
   )
 
   useEffect(() => {
@@ -166,13 +196,15 @@ export function CardPage() {
   }, [status, card, revealed])
 
   useEffect(() => {
-    const path = location.pathname
-    if (ignorePathRef.current === path) {
-      ignorePathRef.current = null
-      return
-    }
-    void loadTarget(targetFromLocation())
-  }, [location.pathname, loadTarget, targetFromLocation])
+    const target = targetFor(location, bandRef.current)
+    // A random word that just loaded has only added its slug to this entry.
+    if (target.type === 'word' && cardRef.current?.slug === target.slug) return
+    void loadTarget(target, { recordView: (location.state as EntryState | null)?.next })
+  }, [location, loadTarget])
+
+  useEffect(() => {
+    if (card) session.back = { pathname: location.pathname, slug: card.slug }
+  }, [card, location.pathname, session])
 
   useEffect(() => {
     return () => {
@@ -195,29 +227,18 @@ export function CardPage() {
     }
   }, [])
 
-  const selectBand = useCallback(
-    (nextBand: Band) => {
-      setBand(nextBand)
-      saveBand(nextBand)
-      focusHeadingRef.current = true
-      if (location.pathname !== '/') {
-        ignorePathRef.current = '/'
-        navigate('/')
-      }
-      void loadTarget({ type: 'random', band: nextBand }, { recordView: true })
-    },
-    [loadTarget, location.pathname, navigate],
-  )
-
-  const nextWord = useCallback(() => {
-    const targetBand = bandRef.current
+  const nextWord = () => {
     focusHeadingRef.current = true
-    if (location.pathname !== '/') {
-      ignorePathRef.current = '/'
-      navigate('/')
-    }
-    void loadTarget({ type: 'random', band: targetBand }, { recordView: true })
-  }, [loadTarget, location.pathname, navigate])
+    const state: EntryState = { next: true }
+    navigate('/', { replace: location.pathname === '/', state })
+  }
+
+  const selectBand = (nextBand: Band) => {
+    setBand(nextBand)
+    bandRef.current = nextBand
+    saveBand(nextBand)
+    nextWord()
+  }
 
   const followRelated = (slug: string) => {
     if (card) record(card, 'related')
@@ -231,13 +252,16 @@ export function CardPage() {
   }
 
   const toggleGuess = () => {
-    setGuessOn((on) => !on)
+    session.guessOn = !guessOn
+    session.revealed = null
+    setGuessOn(!guessOn)
     setRevealed(false)
   }
 
   const reveal = () => {
     if (!card || !guessOn || revealed) return
     focusHeadingRef.current = true
+    session.revealed = card.slug
     setRevealed(true)
     record(card, 'reveal')
   }
@@ -257,7 +281,6 @@ export function CardPage() {
     focusHeadingRef.current = true
     const last = lastRequestRef.current
     if (last) void loadTarget(last.target, { recordView: last.recordView })
-    else void loadTarget(targetFromLocation())
   }
 
   useKeyboard({
@@ -277,12 +300,12 @@ export function CardPage() {
       <div className={`layout${wide && related.length > 0 ? ' has-related' : ''}`}>
         <section className="card" aria-label="Word card" aria-busy={status === 'loading'}>
           {status === 'loading' ? <LoadingState /> : null}
-          {status === 'error' ? <ErrorState onRetry={retry} /> : null}
+          {status === 'error' ? <ErrorState status={errorStatus} onRetry={retry} onNext={nextWord} /> : null}
           {status === 'ready' && card ? (
             <WordCard
               key={card.slug}
               card={card}
-              entry={save.words[card.slug]}
+              entry={getEntry(save, card.slug)}
               guessOn={guessOn}
               revealed={revealed}
               onToggleGuess={toggleGuess}
@@ -298,11 +321,13 @@ export function CardPage() {
             />
           ) : null}
         </section>
-        {status === 'ready' && wide && related.length > 0 ? (
-          <RelatedList related={related} onFollow={followRelated} />
-        ) : null}
-        <TodayPanel card={todayCard} />
-        <KeyboardPanel />
+        <div className="side">
+          <TodayPanel card={todayCard} />
+          {status === 'ready' && wide && related.length > 0 ? (
+            <RelatedList related={related} onFollow={followRelated} />
+          ) : null}
+          <KeyboardPanel />
+        </div>
       </div>
       {status !== 'ready' ? (
         <div className="actions actions-standalone" aria-label="Card actions">
@@ -319,7 +344,7 @@ export function CardPage() {
           <button type="button" className="action-button reveal-button" disabled>
             Reveal
           </button>
-          <button type="button" className="action-button next-button" disabled>
+          <button type="button" className="action-button next-button" disabled={status === 'loading'} onClick={nextWord}>
             Next word
           </button>
         </div>

@@ -39,8 +39,6 @@ func run(lockPath, out, rawDir string) error {
 	if err != nil {
 		return err
 	}
-	id := fmt.Sprintf("%s.%.6x", time.Now().UTC().Format(time.DateOnly), sha256.Sum256(lockBytes))
-
 	paths := make(map[string]string, 3)
 	for _, name := range []string{"kaikki", "oewn", "subtlex"} {
 		src, err := lock.Source(name)
@@ -74,6 +72,7 @@ func run(lockPath, out, rawDir string) error {
 	if err != nil {
 		return err
 	}
+	id := buildID(time.Now(), result)
 	if dir := filepath.Dir(out); dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
@@ -94,6 +93,14 @@ func run(lockPath, out, rawDir string) error {
 		summary.WordsWithSynonym, summary.WordsWithBroader)
 	log.Printf("file size: %d bytes (%.2f MiB)", summary.FileSize, float64(summary.FileSize)/(1024*1024))
 	return nil
+}
+
+// buildID names a build by date and content, so a change in either the sources or
+// the pipeline code shows up in /healthz.
+func buildID(now time.Time, result *pipeline.Result) string {
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%v", *result)
+	return fmt.Sprintf("%s.%.6x", now.UTC().Format(time.DateOnly), h.Sum(nil))
 }
 
 type multiCloser struct {

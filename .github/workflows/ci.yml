@@ -46,12 +46,18 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - name: Cache vocab.db by sources.lock.json hash
+      - name: Cache vocab.db by sources and pipeline code
         id: vocab-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: data/vocab.db
-          key: vocab-db-${{ hashFiles('data/sources.lock.json') }}
+          key: vocab-db-${{ hashFiles('data/sources.lock.json', 'internal/pipeline/**', 'internal/store/**', 'cmd/builddata/**', 'go.sum') }}
+      - name: Cache the pinned source downloads
+        if: steps.vocab-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: data/raw
+          key: vocab-raw-${{ hashFiles('data/sources.lock.json') }}
       - name: Build vocab.db on cache miss
         if: steps.vocab-cache.outputs.cache-hit != 'true'
         run: make data

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSave } from '../hooks/useSave'
+import type { CardSession } from '../hooks/useCardSession'
 import type { Band } from '../types'
 
 const BAND_LABELS: Record<Band, string> = {
@@ -15,7 +16,7 @@ function formatDate(iso: string): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
-export function HistoryPage() {
+export function HistoryPage({ session }: { session: CardSession }) {
   const { save, blocked, clear } = useSave()
   const navigate = useNavigate()
   const [showJson, setShowJson] = useState(false)
@@ -117,7 +118,7 @@ export function HistoryPage() {
         </section>
       </div>
       <div className="history-back">
-        <button type="button" onClick={() => navigate('/')}>
+        <button type="button" onClick={() => navigate(session.back?.pathname ?? '/', { state: { slug: session.back?.slug } })}>
           Back to words
         </button>
       </div>

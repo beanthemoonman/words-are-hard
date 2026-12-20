@@ -39,8 +39,6 @@ export function emptySave(): SaveState {
   return { v: 1, total: 0, words: {} }
 }
 
-const VALID_ACTIONS: ActionKey[] = ['view', 'reveal', 'related', 'share']
-
 function isWordEntry(value: unknown): value is WordEntry {
   if (!value || typeof value !== 'object') return false
   const entry = value as Record<string, unknown>
@@ -56,21 +54,43 @@ function isWordEntry(value: unknown): value is WordEntry {
     return false
   }
   if (!entry.actions || typeof entry.actions !== 'object' || Array.isArray(entry.actions)) return false
-  return Object.entries(entry.actions as Record<string, unknown>).every(
-    ([action, count]) =>
-      (VALID_ACTIONS as string[]).includes(action) &&
-      typeof count === 'number' &&
-      Number.isFinite(count) &&
-      count >= 0,
+  // Action names we do not know are fine: a newer version may have added them.
+  return Object.values(entry.actions).every(
+    (count) => typeof count === 'number' && Number.isFinite(count) && count >= 0,
   )
 }
 
-export function isSaveState(value: unknown): value is SaveState {
-  if (!value || typeof value !== 'object') return false
-  const state = value as Record<string, unknown>
-  if (state.v !== 1 || typeof state.total !== 'number' || !Number.isFinite(state.total)) return false
-  if (!state.words || typeof state.words !== 'object' || Array.isArray(state.words)) return false
-  return Object.values(state.words as Record<string, unknown>).every(isWordEntry)
+/**
+ * Reads a stored save. Returns null when it is not a v1 save at all. Damaged
+ * words are left out, and `complete` is false, so one bad entry does not cost
+ * the rest of the history.
+ */
+export function parseSave(raw: string): { save: SaveState; complete: boolean } | null {
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (!value || typeof value !== 'object') return null
+  const { v, total, words } = value as Record<string, unknown>
+  if (v !== 1 || !words || typeof words !== 'object' || Array.isArray(words)) return null
+  const all = Object.entries(words)
+  const good = all.filter((pair): pair is [string, WordEntry] => isWordEntry(pair[1]))
+  const complete = good.length === all.length && typeof total === 'number' && Number.isFinite(total)
+  return {
+    save: {
+      v: 1,
+      total: complete ? total : good.reduce((sum, [, entry]) => sum + entry.score, 0),
+      words: Object.fromEntries(good),
+    },
+    complete,
+  }
+}
+
+/** The saved entry for a slug. Words such as "constructor" exist on every object, so check ownership. */
+export function getEntry(save: SaveState, slug: string): WordEntry | undefined {
+  return Object.hasOwn(save.words, slug) ? save.words[slug] : undefined
 }
 
 export function loadSave(storage: Storage | null = defaultStorage()): SaveLoad {
@@ -93,26 +113,18 @@ export function loadSave(storage: Storage | null = defaultStorage()): SaveLoad {
 
   if (raw === null) return { save: emptySave(), blocked }
 
-  let parsed: unknown
-  let parsedOk = true
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    parsedOk = false
-  }
-  if (parsedOk && isSaveState(parsed)) return { save: parsed, blocked }
+  const parsed = parseSave(raw)
+  if (parsed?.complete) return { save: parsed.save, blocked }
 
+  // Something is lost, so keep the original. If it cannot be copied, leave it
+  // where it is and report blocked, which stops the caller overwriting it.
   try {
     storage.setItem(BACKUP_KEY, raw)
+    if (!parsed) storage.removeItem(SAVE_KEY)
   } catch {
     blocked = true
   }
-  try {
-    storage.removeItem(SAVE_KEY)
-  } catch {
-    blocked = true
-  }
-  return { save: emptySave(), blocked }
+  return { save: parsed?.save ?? emptySave(), blocked }
 }
 
 export function persistSave(save: SaveState, storage: Storage | null = defaultStorage()): boolean {
@@ -132,7 +144,7 @@ export function recordInteraction(
   now: Date = new Date(),
 ): SaveState {
   const iso = now.toISOString()
-  const existing = save.words[card.slug]
+  const existing = getEntry(save, card.slug)
   const words = { ...save.words }
   if (existing) {
     words[card.slug] = {

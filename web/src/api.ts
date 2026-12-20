@@ -1,8 +1,14 @@
 import type { Band, Card, RelatedResponse } from './types'
 
+export class ApiError extends Error {
+  constructor(readonly status: number) {
+    super(`Request failed: ${status}`)
+  }
+}
+
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url)
-  if (!res.ok) throw new Error(`Request failed: ${res.status}`)
+  if (!res.ok) throw new ApiError(res.status)
   return res.json() as Promise<T>
 }
 
