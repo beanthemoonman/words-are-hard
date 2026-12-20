@@ -220,6 +220,10 @@ These defaults are binding for the implementation:
 - **Word filters:** a word is dropped when its leading sense is tagged `slur` or
   `offensive`. `derogatory` words are kept. Plural-only and singular-only nouns
   such as "tongs" and "optics" are kept.
+- **Definitions that give the word away:** a word is dropped when its definition uses
+  the word or its root, as in "feloniously: in a felonious manner". This removes
+  about half the words. `internal/leak` compares spelling, so it misses some
+  relatives ("envious", "envy") and drops a few unrelated words.
 - **Definitions:** the broadest gloss of the first usable sense, unless that is
   only a heading, in which case the most specific one. Etymology trees are
   stripped. Examples are capped at 300 bytes.
@@ -229,8 +233,8 @@ These defaults are binding for the implementation:
   as a reveal. The wireframes have no multiple-choice screen; it uses the card's
   existing styles.
 - **Decoys:** random definitions from the same band, same part of speech where
-  possible, never from a related word. Picked per request with at most 100 indexed
-  reads, so the schema is unchanged. A card with none offers only Reveal.
+  possible, never from a related word and never using the word or its root.
+  Picked per request with at most 100 indexed reads, so the schema is unchanged. A card with none offers only Reveal.
 - **Revisit:** least recently used word first, always as a guess, with no rarity
   control. Words the server no longer has are skipped.
 - **Going back:** a random word keeps its slug in the history entry, so Back and
@@ -243,12 +247,12 @@ These defaults are binding for the implementation:
 - **Rate limiting:** per direct client IP for now; no forwarded header is trusted.
 - **Code license:** Beerware, in `LICENSE`. The data keeps its own licenses.
 
-Measured build (2026-12-20, data build `2026-12-20.f6b12850310b`):
+Measured build (2026-12-20, data build `2026-12-20.a358265149a3`):
 
-- Band rows: 8,150 uncommon / 14,484 rare / 6,894 obscure (29,528 words total).
-- `vocab.db`: 13,955,072 bytes (~13.31 MiB); 17,696 examples, 30,907 related links.
-- Related coverage: 12,914 / 29,528 words (43.7%) have at least one related link
-  (synonyms for 8,788 words, broader links for 7,687 words).
+- Band rows: 4,725 uncommon / 6,956 rare / 2,758 obscure (14,439 words total).
+- `vocab.db`: 7,589,888 bytes (~7.24 MiB); 9,045 examples, 11,882 related links.
+- Related coverage: 5,462 / 14,439 words (37.8%) have at least one related link
+  (synonyms for 3,718 words, broader links for 3,028 words).
 - The 50-words-per-band editorial review is still pending.
 
 ## Open questions

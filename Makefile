@@ -18,7 +18,7 @@ data:
 # Everything that decides the contents of vocab.db. Keep in step with the cache
 # key in .github/workflows/ci.yml and data-refresh.yml.
 DATA_INPUTS := data/sources.lock.json go.sum internal/store/schema.sql \
-	$(filter-out %_test.go,$(wildcard internal/pipeline/*.go internal/store/*.go cmd/builddata/*.go))
+	$(filter-out %_test.go,$(wildcard internal/pipeline/*.go internal/leak/*.go internal/store/*.go cmd/builddata/*.go))
 
 data/vocab.db: $(DATA_INPUTS)
 	$(MAKE) data

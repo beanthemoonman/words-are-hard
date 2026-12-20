@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"words-are-hard/internal/leak"
 )
 
 type kaikkiEntry struct {
@@ -240,7 +242,8 @@ func entryToWord(entry kaikkiEntry, ranks map[string]int) (Word, bool) {
 		return Word{}, false
 	}
 	gloss, example, ok := pickSense(entry.Senses)
-	if !ok {
+	// A definition built on the word's own root gives the answer away.
+	if !ok || leak.Leaks(lemma, gloss) {
 		return Word{}, false
 	}
 	return Word{

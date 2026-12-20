@@ -576,6 +576,23 @@ func TestNestedGlosses(t *testing.T) {
 	}
 }
 
+func TestDefinitionUsingTheWordDropsIt(t *testing.T) {
+	for gloss, keep := range map[string]bool{
+		"In a felonious manner.": false,
+		"In a criminal way.":     true,
+	} {
+		ranks := map[string]int{"feloniously": 20000}
+		words, err := pipeline.LoadKaikki(strings.NewReader(
+			`{"word":"feloniously","pos":"adv","senses":[{"glosses":["`+gloss+`"]}]}`), ranks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(words) == 1; got != keep {
+			t.Errorf("%q: kept = %v, want %v", gloss, got, keep)
+		}
+	}
+}
+
 func TestTagsThatKeepOrDropAWord(t *testing.T) {
 	for tags, keep := range map[string]bool{
 		`"plural","plural-only"`: true, // tongs, tweezers

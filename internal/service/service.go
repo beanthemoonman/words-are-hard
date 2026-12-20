@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"words-are-hard/internal/api"
+	"words-are-hard/internal/leak"
 	"words-are-hard/internal/store"
 )
 
@@ -173,7 +174,8 @@ const (
 
 // decoys returns up to maxDecoys wrong definitions from random words in the
 // same band, preferring the same part of speech. Related words are left out
-// because their definitions could also be right. Small bands may yield fewer.
+// because their definitions could also be right. Definitions that use the word
+// or part of it are left out too. Small bands may yield fewer.
 func (s *Service) decoys(ctx context.Context, f cardFields, links []api.RelatedLink) ([]string, error) {
 	count, err := s.q.BandCount(ctx, int64(f.band))
 	if err != nil {
@@ -196,7 +198,7 @@ func (s *Service) decoys(ctx context.Context, f cardFields, links []api.RelatedL
 		if err != nil {
 			return nil, fmt.Errorf("decoy band %d seq %d: %w", f.band, seq, err)
 		}
-		if skip[row.Slug] || used[row.Definition] {
+		if skip[row.Slug] || used[row.Definition] || leak.Leaks(f.lemma, row.Definition) {
 			continue
 		}
 		used[row.Definition] = true
